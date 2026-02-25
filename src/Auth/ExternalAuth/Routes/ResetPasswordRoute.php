@@ -15,7 +15,8 @@ use StoneScriptPHP\ApiResponse;
  */
 class ResetPasswordRoute extends BaseExternalAuthRoute
 {
-    public string $token = '';
+    public string $email = '';
+    public string $code = '';
     public string $new_password = '';
 
     /**
@@ -24,7 +25,8 @@ class ResetPasswordRoute extends BaseExternalAuthRoute
     public function validation_rules(): array
     {
         return [
-            'token' => 'required|string',
+            'email' => 'required|string',
+            'code' => 'required|string',
             'new_password' => 'required|string',
         ];
     }
@@ -35,12 +37,13 @@ class ResetPasswordRoute extends BaseExternalAuthRoute
     public function process(): ApiResponse
     {
         $input = [
-            'token' => $this->token,
+            'email' => $this->email,
+            'code' => $this->code,
             'new_password' => $this->new_password,
         ];
 
         return $this->proxyCall(
-            fn() => $this->client->confirmPasswordReset($this->token, $this->new_password),
+            fn() => $this->client->confirmPasswordReset($this->email, $this->code, $this->new_password),
             'after_password_reset',
             $input
         );
