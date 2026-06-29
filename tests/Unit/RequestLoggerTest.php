@@ -96,9 +96,9 @@ class RequestLoggerTest extends TestCase
 
     public function test_arm_reads_platform_code_from_env(): void
     {
-        $_ENV['PLATFORM_CODE'] = 'exampleapp';
+        $_ENV['PLATFORM_CODE'] = 'sampleapp';
         RequestLogger::arm([], microtime(true));
-        $this->assertSame('exampleapp', RequestLogger::getPlatformCode());
+        $this->assertSame('sampleapp', RequestLogger::getPlatformCode());
         unset($_ENV['PLATFORM_CODE']);
     }
 
