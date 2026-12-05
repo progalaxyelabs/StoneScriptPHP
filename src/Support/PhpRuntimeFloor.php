@@ -15,7 +15,7 @@ namespace StoneScriptPHP\Support;
  * Any later release or minor line (8.5.13+, 8.6+, 9+) is accepted. PHP 8.2 - 8.4 are not supported by v14 at all.
  *
  * Distro builds that backport fixes but keep an old version string (Debian/Ubuntu "8.5.4-0ubuntu1.5") cannot be told
- * apart from vulnerable builds by PHP_VERSION alone. Two safe ways in (see docs/DISTRO-PATCHED-PHP.md):
+ * apart from vulnerable builds by PHP_VERSION alone. Two safe ways in (see docs/guides/DISTRO-PATCHED-PHP.md):
  *   (a) the installed PHP package version (read from dpkg) is >= a per-distro minimum-patched version in DISTRO_PATCHED;
  *       an unknown distro / package / row, or any probe failure, REFUSES (fail closed);
  *   (b) an operator acknowledgement (STONESCRIPT_DISTRO_PATCH_ACK) naming every CVE id and the exact installed package
@@ -58,7 +58,7 @@ final class PhpRuntimeFloor
         $floor = self::FLOORS[$line] ?? null;
         if ($floor === null) {
             if ($line < 805) {
-                return "PHP $versionString is not supported: StoneScriptPHP 14 requires PHP 8.5.12 or newer; see docs/UPGRADING-14.0.md.";
+                return "PHP $versionString is not supported: StoneScriptPHP 14 requires PHP 8.5.12 or newer; see docs/upgrading/UPGRADING-14.0.md.";
             }
             return null; // a minor line newer than every known floor (8.6+, 9+)
         }
@@ -67,7 +67,7 @@ final class PhpRuntimeFloor
                 . ' line (' . self::floorString($floor) . ') and is not provably patched against the '
                 . 'unauthenticated PHP RCE CVE-2026-109618 / CVE-2026-109619. Upgrade to an upstream PHP build, or use a '
                 . 'distro package listed as patched, or (distro backport) set STONESCRIPT_DISTRO_PATCH_ACK after '
-                . 'checking your distro changelog; see docs/DISTRO-PATCHED-PHP.md.';
+                . 'checking your distro changelog; see docs/guides/DISTRO-PATCHED-PHP.md.';
         }
         return null;
     }

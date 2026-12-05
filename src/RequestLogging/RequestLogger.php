@@ -29,7 +29,7 @@ use StoneScriptDB\GatewayClient;
  *     success rows for request_logging.failure_cooldown_seconds (default 30) - failure rows are still attempted
  *     (one probe per 5 s) - and reports ONE summarized error line per minute,
  *     so a slow or dead gateway can neither pin php-fpm workers nor flood the log.
- * Personal data held per row: see docs/REQUEST-LOGGING.md.
+ * Personal data held per row: see docs/guides/REQUEST-LOGGING.md.
  *
  * @package StoneScriptPHP\RequestLogging
  */

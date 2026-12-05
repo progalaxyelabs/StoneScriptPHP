@@ -142,6 +142,19 @@ abstract class RealGatewayTestCase extends TestCase
     }
 
     /**
+     * Path of a new deploy-token file inside a private (mode 700) directory. Since 14.3.0 every deploy command
+     * (register-main, migrate-*, register-tenant) needs a deploy-scope token. The first register-main run of a platform
+     * issues it with the admin token when given `--issue-deploy-token=<this path>`; later runs pass the same path as
+     * DB_GATEWAY_DEPLOY_TOKEN_FILE.
+     */
+    protected function newDeployTokenFile(): string
+    {
+        $dir = sys_get_temp_dir() . '/ssp-e2e-deploy-' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        return $dir . '/deploy.token';
+    }
+
+    /**
      * Registers (once per test class) a platform from the fixture project through the real CLI and returns its name.
      */
     protected function sharedPlatform(): string
@@ -153,11 +166,39 @@ abstract class RealGatewayTestCase extends TestCase
         if (!isset(self::$platforms['shared'])) {
             $platform = $this->newPlatformName();
             $project = $this->makeProject();
-            [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $platform, ['--retry=1', '--delay=0']);
+            $deployTokenFile = $this->newDeployTokenFile();
+            [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $platform, [
+                '--retry=1', '--delay=0', '--issue-deploy-token=' . $deployTokenFile,
+            ]);
             $this->assertSame(0, $code, "shared platform registration failed:\n$out\n$err");
             self::$platforms['shared'] = $platform;
+            self::$platforms['shared_token'] = $this->provisionRuntimeToken($project, $platform, $deployTokenFile);
         }
         return self::$platforms['shared'];
+    }
+
+    /** Runtime (platform) token of the shared platform: the gateway rejects function calls without one (HTTP 401). */
+    protected function sharedPlatformToken(): string
+    {
+        $this->sharedPlatform();
+        return self::$platforms['shared_token'] ?? (string) getenv('STONESCRIPT_E2E_PLATFORM_TOKEN');
+    }
+
+    /**
+     * Issues a runtime token for a registered platform with its deploy token (the CLI no longer prints one at
+     * registration). `--quiet` makes the command print only the token.
+     */
+    protected function provisionRuntimeToken(string $project, string $platform, string $deployTokenFile): string
+    {
+        [$out, $err, $code] = $this->runCli(
+            'gateway-provision-token.php',
+            $project,
+            $platform,
+            ['--quiet'],
+            ['DB_GATEWAY_DEPLOY_TOKEN_FILE' => $deployTokenFile]
+        );
+        $this->assertSame(0, $code, "provision-token:\n$err");
+        return trim($out);
     }
 
     /** Everything written by the gateway process so far. */

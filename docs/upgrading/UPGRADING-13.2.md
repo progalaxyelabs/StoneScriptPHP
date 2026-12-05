@@ -5,7 +5,7 @@ No code changes are needed. Two things to do per platform:
 1. **Apply the new schema function and index.** `composer update` stages `rl_purge_request_logs.pgsql` into
    `src/postgresql/vendor/` (or copy it from `vendor/progalaxyelabs/stonescriptphp/src/RequestLogging/Schema/functions/`),
    then run `php stone gateway:migrate-vendor-main`. Additive and idempotent. Without it the purge command exits 1.
-2. **Install the retention timer** (templates in `contrib/systemd/`, steps in `docs/REQUEST-LOGGING.md`). Until you do,
+2. **Install the retention timer** (templates in `contrib/systemd/`, steps in `docs/guides/REQUEST-LOGGING.md`). Until you do,
    `request_logs` still grows without bound. Set `REQUEST_LOG_RETENTION_DAYS` if 30 days is not what you want.
 
 Behaviour changes that need no action: successful `/health`, `/healthz` and `HEAD` requests are no longer written to

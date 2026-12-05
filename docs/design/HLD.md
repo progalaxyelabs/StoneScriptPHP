@@ -1,10 +1,10 @@
 # StoneScriptPHP - High Level Design (HLD)
 
-**[← Back to README](README.md)** | **[🌐 Website](https://stonescriptphp.org)** | **[📖 Documentation](https://stonescriptphp.org/docs)**
+**[← Back to README](../../README.md)** | **[🌐 Website](https://stonescriptphp.org)** | **[📖 Documentation](https://stonescriptphp.org/docs)**
 
-**Version:** 2.4.2
+**Framework version:** see the [CHANGELOG](../../CHANGELOG.md) for the current release. This document was last
+reviewed against 2.4.2 (January 13, 2026), so details of newer releases may be missing.
 **Document Version:** 1.3
-**Last Updated:** January 13, 2026
 **Status:** Production
 
 ---
@@ -725,7 +725,7 @@ StoneScriptPHP/
 - **Website:** https://stonescriptphp.org
 - **GitHub:** https://github.com/progalaxyelabs/StoneScriptPHP
 - **Documentation:** https://stonescriptphp.org/docs
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **Changelog:** [CHANGELOG.md](../../CHANGELOG.md)
 - **API Reference:** https://stonescriptphp.org/docs/api-reference
 - **Security Guide:** https://stonescriptphp.org/docs/security
 
@@ -744,7 +744,7 @@ StoneScriptPHP/
 
 ## Related Documentation
 
-- **[← Back to README](README.md)** - Main project overview
+- **[← Back to README](../../README.md)** - Main project overview
 - **[🌐 StoneScriptPHP Website](https://stonescriptphp.org)** - Official website
 - **[📖 Online Documentation](https://stonescriptphp.org/docs)** - Complete documentation
 - **[🚀 Getting Started](https://stonescriptphp.org/docs/getting-started)** - Quick start guide

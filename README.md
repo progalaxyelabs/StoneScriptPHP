@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.svg" alt="StoneScriptPHP logo" width="120" height="120"></p>
+
 # StoneScriptPHP
 
 [![Packagist Version](https://img.shields.io/packagist/v/progalaxyelabs/stonescriptphp)](https://packagist.org/packages/progalaxyelabs/stonescriptphp)
@@ -29,7 +31,7 @@ back here if you need to read or modify the framework's own code.
 - **Redis caching** — optional, with tag-based invalidation
 - **CLI code generation** — routes, models, migrations, TypeScript clients, all via `php stone`
 - **Structured logging** — PSR-3 compatible, colorized console output
-- **Audit trail** — create / retrieve / update / delete records in every database, kept forever, owner-only reads; `AuditTrail::delete()` is the way to delete (moves the row and its children, restorable). See [docs/AUDIT-TRAIL.md](docs/AUDIT-TRAIL.md)
+- **Audit trail** — create / retrieve / update / delete records in every database, kept forever, owner-only reads; `AuditTrail::delete()` is the way to delete (moves the row and its children, restorable). See [docs/guides/AUDIT-TRAIL.md](docs/guides/AUDIT-TRAIL.md)
 - **VS Code extension** — snippets for the framework's conventions
 
 ## Requirements
@@ -44,7 +46,7 @@ back here if you need to read or modify the framework's own code.
 Routes handle HTTP concerns only (validation, auth, response shaping). Each route
 calls a generated PHP model, which calls a PostgreSQL function — that's where the
 actual business logic and queries live. This keeps the PHP layer thin and puts
-logic close to the data it operates on. See [HLD.md](HLD.md) for the full picture.
+logic close to the data it operates on. See [HLD.md](docs/design/HLD.md) for the full picture.
 
 ## Auth Service clients (backend-to-backend)
 
@@ -153,10 +155,12 @@ README, it goes stale.
 The `stonescriptphp.org` marketing site doesn't have a `/docs` section live yet —
 the documentation that exists today lives in this repo:
 
-- [High-Level Design](HLD.md)
+- [Documentation index](docs/README.md)
+- [High-Level Design](docs/design/HLD.md)
 - [Framework contract / SPEC](SPEC.md)
 - [Changelog](CHANGELOG.md)
-- [Audit trail](docs/AUDIT-TRAIL.md)
+- [Upgrade guides](docs/upgrading/)
+- [Audit trail](docs/guides/AUDIT-TRAIL.md)
 - [stonescriptphp.org](https://stonescriptphp.org) — overview, features, ecosystem
 - [stonescriptphp-server README](https://github.com/progalaxyelabs/StoneScriptPHP-Server#readme) — getting-started walkthrough for new projects
 

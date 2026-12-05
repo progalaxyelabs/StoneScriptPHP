@@ -3,7 +3,7 @@
 --
 -- Batched on purpose: call it repeatedly until it returns fewer rows than p_batch (many short transactions,
 -- resumable, never one giant locking delete). Rows locked by a concurrent purge are skipped, never waited on.
--- Run by `php stone request-logs:purge` (schedule it daily - see docs/REQUEST-LOGGING.md).
+-- Run by `php stone request-logs:purge` (schedule it daily - see docs/guides/REQUEST-LOGGING.md).
 --
 -- Guard: p_older_than_days must be >= 1, so a mistyped 0 can never wipe the whole table. The batch size is
 -- clamped to 1..100000. No DDL.

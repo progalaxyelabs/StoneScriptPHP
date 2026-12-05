@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.1.2]
+
+PATCH. Repository layout, docs and test-suite only. No behaviour change and nothing to do in an app.
+
+### Changed
+- Docs moved: upgrade guides to `docs/upgrading/`, feature guides to `docs/guides/`, design documents (`HLD.md`,
+  `TESTABILITY-SPEC.md`, `GENERATE-API-CLIENT-SPEC.md`) to `docs/design/`, the logo to `docs/assets/`; new index
+  `docs/README.md`. Every reference was updated, including the paths named in the PHP-version boot errors
+  (`docs/upgrading/UPGRADING-14.0.md`, `docs/guides/DISTRO-PATCHED-PHP.md`). `SPEC.md` stays at the root.
+- PHPStan configs (`phpstan.neon`, `phpstan-baseline.neon`, `phpstan-binding.neon`) moved to `tools/phpstan/`; new
+  `composer analyse`, `analyse:framework` and `analyse:binding` scripts. `rules.neon` stays at the root: apps include it
+  by path.
+- `composer.lock` is no longer tracked (a library does not commit its lockfile); the internal `project-info.yaml` is
+  removed. `HLD.md` and `SPEC.md` now say which release they were last reviewed against.
+
+### Added
+- `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` and GitHub issue / pull request templates.
+- The new StoneScript logo at the top of the README (`docs/assets/logo.svg`).
+
+### Fixed
+- The real-gateway E2E suite (`tests/E2E`) failed 81 of 84 tests: it predated the deploy token (14.3.0) and gateway
+  4.10 token scopes and error fields. It now issues a deploy token on the first `gateway-register-main` run, gets a
+  runtime token from `gateway-provision-token`, expects SQLSTATE `P0001` for `RAISE` failures and the gateway's
+  `correlation_id`, and calls `/admin/database/create` and `/v2/migrate` with the deploy token (a runtime token gets
+  403). Verified against a real PostgreSQL 15 and gateway: 84 tests, 7013 assertions, none skipped.
+
 ## [16.1.1]
 
 PATCH. Run `php stone generate audit-trail --update`, commit, then migrate main and every tenant database.
@@ -23,11 +49,11 @@ PATCH. Run `php stone generate audit-trail --update`, commit, then migrate main 
 
 ### Added
 - SQL functions `framework_audit_is_secret`, `framework_audit_blank_row`, and the platform-owned
-  `framework_audit_secret_overrides` (created once, never refreshed). See `docs/AUDIT-TRAIL.md`.
+  `framework_audit_secret_overrides` (created once, never refreshed). See `docs/guides/AUDIT-TRAIL.md`.
 
 ## [16.1.0]
 
-MINOR, additive. See `UPGRADING-16.1.md` and `docs/AUDIT-TRAIL.md`.
+MINOR, additive. See `docs/upgrading/UPGRADING-16.1.md` and `docs/guides/AUDIT-TRAIL.md`.
 
 ### Added
 - Framework audit trail: one generic, append-only `framework_audit_records` table per database (main and every tenant
@@ -61,7 +87,7 @@ MINOR, additive. See `UPGRADING-16.1.md` and `docs/AUDIT-TRAIL.md`.
 
 ## [16.0.0]
 
-MAJOR, rename-only. See `UPGRADING-16.0.md` for every old -> new name. No behaviour changes except one: the tenancy flag
+MAJOR, rename-only. See `docs/upgrading/UPGRADING-16.0.md` for every old -> new name. No behaviour changes except one: the tenancy flag
 is now `LEGACY_TENANCY` and its default is `true` (the legacy 14.x flow); `false` selects the new flow, so every check
 that read the old flag is inverted. Also renamed: the platform credential variables (`PLATFORM_CLIENT_ID` /
 `PLATFORM_CLIENT_SECRET`), the auth client class (`AuthTenancyClient`), the auth routes it calls (now under
@@ -70,7 +96,7 @@ generated main-database migration (`tenancy_core`), the migration error prefix (
 
 ## [15.0.0]
 
-MAJOR. See `UPGRADING-15.0.md`. Tenancy: a platform, its tenants and their memberships have one source of
+MAJOR. See `docs/upgrading/UPGRADING-15.0.md`. Tenancy: a platform, its tenants and their memberships have one source of
 truth for ids, roles live only in the tenant database, and provisioning has one order that can be retried.
 A platform that upgrades keeps the 14.x provisioning flow until it sets `LEGACY_TENANCY=false` (names in this section
 are the 16.0.0 names).
@@ -163,7 +189,7 @@ are the 16.0.0 names).
 
 ## [14.4.0]
 
-See `UPGRADING-14.4.md`.
+See `docs/upgrading/UPGRADING-14.4.md`.
 
 ### Added
 - `stone post-install`: the one framework-owned command an app's Composer hooks run. It verifies the installed framework against the shipped `framework-manifest.txt` (and the installed.json version) and refuses with a clear message if any file differs; refreshes the project's `stone`; stages vendor schema only from the app's `stone-packages.json` `schema_allowlist` (package + version constraint), noticing every package that ships SQL but is not listed; prunes its own staging directory only. Idempotent.
@@ -182,7 +208,7 @@ See `UPGRADING-14.4.md`.
 
 ## [14.3.0]
 
-See `UPGRADING-14.3.md`. Requires gateway 4.10+ and gateway-client ^4.2.0. Upgrading from 14.1.x.
+See `docs/upgrading/UPGRADING-14.3.md`. Requires gateway 4.10+ and gateway-client ^4.2.0. Upgrading from 14.1.x.
 
 ### Added
 - Gateway requests carry the platform token: `DB_GATEWAY_PLATFORM_TOKEN` is passed to the gateway client for all calls (database transport, request log writer, audit recorder). No application code change beyond the version bump and the variable being present.
@@ -207,7 +233,7 @@ See `UPGRADING-14.3.md`. Requires gateway 4.10+ and gateway-client ^4.2.0. Upgra
 ## [14.1.0]
 
 ### Added
-- Boot guard accepts **distro-patched PHP** safely (`docs/DISTRO-PATCHED-PHP.md`): (a) installed package version (dpkg) >= a per-distro minimum-patched table (`PhpRuntimeFloor::DISTRO_PATCHED`; Ubuntu 26.04 `php8.5-common >= 8.5.4-0ubuntu1.5`), unknown distro/package = refuse; one log line says why it accepted. (b) `STONESCRIPT_DISTRO_PATCH_ACK="CVE-...,CVE-...;<pkg>=<version>"` operator attestation bound to the exact package version and all CVE ids, all SAPIs, logged loudly at every boot.
+- Boot guard accepts **distro-patched PHP** safely (`docs/guides/DISTRO-PATCHED-PHP.md`): (a) installed package version (dpkg) >= a per-distro minimum-patched table (`PhpRuntimeFloor::DISTRO_PATCHED`; Ubuntu 26.04 `php8.5-common >= 8.5.4-0ubuntu1.5`), unknown distro/package = refuse; one log line says why it accepted. (b) `STONESCRIPT_DISTRO_PATCH_ACK="CVE-...,CVE-...;<pkg>=<version>"` operator attestation bound to the exact package version and all CVE ids, all SAPIs, logged loudly at every boot.
 
 ### Changed
 - `composer.json` `php`: `>=8.5` (was `>=8.5.12`) so composer admits distro builds; the runtime guard remains the authority and the upstream floor (8.5.12) is unchanged.
@@ -226,7 +252,7 @@ See `UPGRADING-14.3.md`. Requires gateway 4.10+ and gateway-client ^4.2.0. Upgra
 ## [14.0.0]
 
 **BREAKING (only the PHP floor): requires PHP `>=8.5.12`.** PHP 8.2, 8.3 and 8.4 are no longer supported. No other intentional API
-or behaviour change. See `docs/UPGRADING-14.0.md`. Verified on PHP 8.5.12 (`php:8.5.12-cli-bookworm`, digest-pinned): 1692 unit/feature
+or behaviour change. See `docs/upgrading/UPGRADING-14.0.md`. Verified on PHP 8.5.12 (`php:8.5.12-cli-bookworm`, digest-pinned): 1692 unit/feature
 tests, 83 real-gateway E2E and 23 gateway-client E2E all green with `error_reporting=-1` and no `E_DEPRECATED`.
 
 ### Changed
@@ -243,7 +269,7 @@ tests, 83 real-gateway E2E and 23 gateway-client E2E all green with `error_repor
 
 Security release: the framework (and therefore every app built on it) refuses to install or boot on a PHP release that is
 vulnerable to PHP2Shell. **No code changes are needed in an app on a patched PHP; an app on an unpatched PHP will now stop
-instead of running.** See `docs/UPGRADING-13.2.1.md`.
+instead of running.** See `docs/upgrading/UPGRADING-13.2.1.md`.
 
 ### Security
 
@@ -267,7 +293,7 @@ instead of running.** See `docs/UPGRADING-13.2.1.md`.
 `php stone gateway:migrate-vendor-main`. A platform that only runs `gateway:migrate-main` must instead copy
 `vendor/progalaxyelabs/stonescriptphp/src/RequestLogging/Schema/functions/rl_purge_request_logs.pgsql` into its own main
 schema `functions/` directory. Without it `php stone request-logs:purge` exits 1. (2) Install the systemd timer from
-`vendor/progalaxyelabs/stonescriptphp/contrib/systemd/` (steps are in the template headers; also see `docs/UPGRADING-13.2.md` in the repository; the unit templates also ship in the package under `contrib/systemd/`).
+`vendor/progalaxyelabs/stonescriptphp/contrib/systemd/` (steps are in the template headers; also see `docs/upgrading/UPGRADING-13.2.md` in the repository; the unit templates also ship in the package under `contrib/systemd/`).
 
 ### Added
 
@@ -275,7 +301,7 @@ schema `functions/` directory. Without it `php stone request-logs:purge` exits 1
   `DELETE ... SKIP LOCKED`, refuses a window < 1 day, no DDL), `php stone request-logs:purge`
   (`--days` / `REQUEST_LOG_RETENTION_DAYS`, default 30; `--batch`, `--max-batches`, `--sleep-ms`), and systemd timer/service
   templates in `contrib/systemd/`. The `occurred_at` index is declared (additive).
-- `docs/REQUEST-LOGGING.md`: exactly which personal-data fields a row holds, retention, timeouts, probe skipping.
+- `docs/guides/REQUEST-LOGGING.md`: exactly which personal-data fields a row holds, retention, timeouts, probe skipping.
 
 ### Security
 
@@ -574,7 +600,7 @@ auth wiring, required-setting checks or test resets.
   `"error_code": "token_verifier_unavailable"` and log the cause, never `invalid_grant`, so a key-mount or JWKS outage cannot sign every user out.
   New `Auth\TokenVerifierUnavailableException`, optional `Auth\StrictTokenVerifier` (`verifyTokenStrict()`), `TrustedIssuerVerifier::verifyStrict()` and
   `MultiAuthJwtValidator::validateJWTStrict()` expose the distinction; the existing `verify*()` methods keep returning "not verified" for every failure. A CSRF failure on the cookie
-  route (403) is not a grant refusal and has no code. Clients should key on `error_code`, not on `message`. See `docs/REFRESH-TOKENS.md`.
+  route (403) is not a grant refusal and has no code. Clients should key on `error_code`, not on `message`. See `docs/guides/REFRESH-TOKENS.md`.
 
 ### Behaviour changes (read before upgrading)
 
@@ -748,7 +774,7 @@ Each item states what breaks, who is affected, and the BLOCKING pre-flight (do n
     SQL, Fn wrappers, callback override, JwtHandler decorator and logout route (use `BodyLogoutRoute`).
 11. `PERSISTENCE_CONTRACT=enforced` (default `lenient`): error-shaped bodies get a real 4xx/5xx, a 2xx after an
     unacknowledged failed `Database::mutate()` becomes 500. Adding `mutate()` calls is itself the opt-in for the write
-    boundary. A function that wants a user-facing message uses the public convention in `docs/PERSISTENCE-CONTRACT.md`.
+    boundary. A function that wants a user-facing message uses the public convention in `docs/guides/PERSISTENCE-CONTRACT.md`.
 12. `DB_HYDRATION_MODE=strict` (default `legacy`): SQL NULL stays NULL; NULL for a non-nullable property throws. Fix the
     notices (`?type` / `-- @out`), then delete local NULL/`''` guards. For a `-- @mutation` function the row is mapped
     inside `Mutation::hydrateCommitted()`: if strict hydration refuses a row AFTER the write committed, the response is a
@@ -799,7 +825,7 @@ shipped, so every platform hand-wrote a Postgres store, SQL and a callback overr
 **Semver / default:** `REFRESH_TOKEN_STORE=none` is the **11.x default** (behaviour unchanged; the OAuth callback emits
 a deprecation notice (rate-limited, never throwing) saying its refresh token is not persisted). Rotation is a separate flag
 (`REFRESH_TOKEN_ROTATE`, default off) because the stock body-mode client does not read a rotated refresh token.
-Persistence becomes the default in the next major. Minor release. See `docs/REFRESH-TOKENS.md`.
+Persistence becomes the default in the next major. Minor release. See `docs/guides/REFRESH-TOKENS.md`.
 
 #### Persistence contract: a failed write is never a 2xx (`Database::mutate`, `DbErrorMapper`, `PERSISTENCE_CONTRACT`)
 
@@ -813,7 +839,7 @@ stopped a handler answering 2xx after a failed or swallowed write. Now in the fr
 - **Privacy (see Breaking change 5 for the exact guarantee):** a response carries a
   classified generic sentence or an explicitly PUBLIC business message; the raw text lives only in `getPrevious()`.
   `LogSanitizer` strips `Key (col)=(value)`, `DETAIL:` and quoted literals from log lines.
-- **Business-error convention** (documented in `docs/PERSISTENCE-CONTRACT.md`): a function returns an envelope with
+- **Business-error convention** (documented in `docs/guides/PERSISTENCE-CONTRACT.md`): a function returns an envelope with
   `public_message` (+ `error_code`, `status` 4xx, `fields`, `errors`) or RAISEs `'[public:code:status] message'`; the framework
   surfaces message/status/fields/errors as-is. `DbErrorMapper::extend()` classifiers get `(lowerCause, noun, rawCause, throwable)`
   and may return `[status, message]` or a full `PublicError`; `DbErrorMapper::publicResponse()` / `causeContains()` for route
@@ -908,7 +934,7 @@ instead of a fatal `Error` (a `throw` of a string).
 
 `php stone generate model`: `-- @out <column> <type>` lines in the SQL file's leading comment block pin an output
 column's PHP type (`?string` for a nullable column, `string` for an exact-decimal NUMERIC) so it survives
-regeneration. See `docs/DB-HYDRATION-AND-NULL-FIDELITY.md` (migration steps and the money-exactness story).
+regeneration. See `docs/guides/DB-HYDRATION-AND-NULL-FIDELITY.md` (migration steps and the money-exactness story).
 
 **Money exactness is a data-layer property:** a `string` property is exact ONLY when the gateway delivers NUMERIC as text (`numeric_format=string`, gateway 4.7.x); with plain JSON numbers the value has already been through a float, which is why strict mode refuses a float for a `string` property.
 
@@ -936,7 +962,7 @@ Composer warns against `version` for packages on Packagist, and on a mismatch wi
 > without it sees the proxy address for every visitor; all visitors share one rate-limit bucket and the whole
 > site starts answering **HTTP 429**. That is an availability outage. Platforms with nginx/fastcgi directly on
 > the internet need no `TRUSTED_PROXIES`, **but the edge nginx must still blank the forwarding headers while
-> any app behind it is pre-11**. See `docs/CLIENT-IP-AND-NGINX-STANDARD.md`.
+> any app behind it is pre-11**. See `docs/guides/CLIENT-IP-AND-NGINX-STANDARD.md`.
 
 `client_ip()` used to return the **leftmost** `X-Forwarded-For` entry (then `X-Real-IP`), both fully
 client-controlled, so every IP-keyed protection (RateLimiter, RateLimitMiddleware, CsrfTokenHandler,
@@ -969,7 +995,7 @@ with a forged header. Now:
   `TRUSTED_PROXIES=private` (with a notice) only when no explicit `TRUSTED_PROXIES` exists; `X-Real-IP` is no longer
   honoured. `RequestLogger::resolveClientIp()` is kept as a shim.
 - A throttled log hint appears when a private peer sends `X-Forwarded-For` and no proxies are configured.
-- Docs: `docs/CLIENT-IP-AND-NGINX-STANDARD.md` (upgrade checklist, nginx edge/inner/CDN rules).
+- Docs: `docs/guides/CLIENT-IP-AND-NGINX-STANDARD.md` (upgrade checklist, nginx edge/inner/CDN rules).
 
 **Why major:** behaviour change of a default with an availability failure mode for proxied deployments.
 Platforms that read `HTTP_X_FORWARDED_FOR` / `HTTP_X_REAL_IP` themselves must switch to `client_ip()`.
@@ -2407,7 +2433,7 @@ middleware are now the framework's single, strict auth model — there is no pre
 fallback. Every platform with protected routes MUST migrate on upgrade (declare
 `access`/`token_type` and wire `AuthMiddlewareRegistrar::create()`), or the app
 fails fast at boot with an actionable migration error. See **BREAKING CHANGES** and
-**Migration** below, and `UPGRADING-7.0.md`. Also folds in the CORS fail-closed fix.
+**Migration** below, and `docs/upgrading/UPGRADING-7.0.md`. Also folds in the CORS fail-closed fix.
 
 ### Fixed — CORS: fail-closed by default, allowed-origins.php actually wired up
 
@@ -2583,7 +2609,7 @@ To take 7.0.0, each consuming platform must:
 
 The boot error text emitted to an un-migrated platform is itself the migration
 checklist (`AuthMiddlewareRegistrar::migrationMessage()`). Full guide in
-`UPGRADING-7.0.md`.
+`docs/upgrading/UPGRADING-7.0.md`.
 
 ## [6.1.0] - 2026-07-09
 

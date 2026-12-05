@@ -335,7 +335,7 @@ middleware, one per credential class (token_type access / refresh). Both must be
               \$trustedIssuerVerifier, \$refreshTokenStore);
   Application::run(['middleware' => [...\$auth], /* ... */]);
 A TrustedIssuerVerifier (issuer->key map) and a RefreshTokenStore implementation are
-required (see InMemoryRefreshTokenStore for the contract). Background: UPGRADING-7.0.md.
+required (see InMemoryRefreshTokenStore for the contract). Background: docs/upgrading/UPGRADING-7.0.md.
 TXT;
     }
 }

@@ -52,8 +52,11 @@ Thumbs.db
 /dist/
 /build/
 
+# Local test and e2e output
+/artifacts/
+/test-results/
+
 # Internal docs (not for public repo)
-/HLD.md
 /project-info.yaml
 /HANDOFF*.md
 /PENDING*.md
