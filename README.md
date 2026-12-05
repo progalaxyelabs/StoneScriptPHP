@@ -29,6 +29,7 @@ back here if you need to read or modify the framework's own code.
 - **Redis caching** — optional, with tag-based invalidation
 - **CLI code generation** — routes, models, migrations, TypeScript clients, all via `php stone`
 - **Structured logging** — PSR-3 compatible, colorized console output
+- **Audit trail** — create / retrieve / update / delete records in every database, kept forever, owner-only reads; `AuditTrail::delete()` is the way to delete (moves the row and its children, restorable). See [docs/AUDIT-TRAIL.md](docs/AUDIT-TRAIL.md)
 - **VS Code extension** — snippets for the framework's conventions
 
 ## Requirements
@@ -155,6 +156,7 @@ the documentation that exists today lives in this repo:
 - [High-Level Design](HLD.md)
 - [Framework contract / SPEC](SPEC.md)
 - [Changelog](CHANGELOG.md)
+- [Audit trail](docs/AUDIT-TRAIL.md)
 - [stonescriptphp.org](https://stonescriptphp.org) — overview, features, ecosystem
 - [stonescriptphp-server README](https://github.com/progalaxyelabs/StoneScriptPHP-Server#readme) — getting-started walkthrough for new projects
 

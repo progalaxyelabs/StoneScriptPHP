@@ -61,3 +61,5 @@ Thumbs.db
 /release-*.sh
 .project-id
 .e2e-work/
+# Claude Code project notes are local to this machine - never commit
+CLAUDE.md
