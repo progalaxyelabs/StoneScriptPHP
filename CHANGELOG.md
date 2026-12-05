@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.0.1]
+
+### Fixed
+- `DatabaseMainTenantStore`'s default caller now always reaches the platform MAIN database (new `MainDbScope`, the counterpart of
+  `TenantDbScope`): it clears the gateway's tenant routing for the call and restores it afterwards, also on an exception. Before,
+  `TenantStaffInvite` run from a request routed to a tenant database (an invitation accepted in the inviting tenant's context) wrote
+  `tenancy_create_membership` into that tenant database, and the accept failed with `invite_membership_failed` after the authority
+  membership and the tenant-DB role were already written. Platforms that wrapped the store themselves can drop the wrapper.
+
 ## [16.0.0]
 
 MAJOR, rename-only. See `UPGRADING-16.0.md` for every old -> new name. No behaviour changes except one: the tenancy flag
