@@ -71,36 +71,36 @@ final class RealGatewayErrorsTest extends RealGatewayTestCase
                 'sqlstate' => '42P01', 'table' => 'ghost_table', 'app' => null, 'msg' => ['sqlstate=42P01', 'table=ghost_table'], 'status' => 500, 'raw' => 'ghost_table',
             ]],
             'raise code' => ['raise:code', [
-                'sqlstate' => null, 'app' => 'not_found', 'msg' => ['code=not_found'], 'status' => 500, 'raw' => 'not_found',
+                'sqlstate' => 'P0001', 'app' => 'not_found', 'msg' => ['code=not_found'], 'status' => 500, 'raw' => 'not_found',
             ]],
             'raise code slug_taken' => ['raise:code_slug', [
-                'sqlstate' => null, 'app' => 'slug_taken', 'msg' => ['code=slug_taken'], 'status' => 500, 'raw' => 'slug_taken',
+                'sqlstate' => 'P0001', 'app' => 'slug_taken', 'msg' => ['code=slug_taken'], 'status' => 500, 'raw' => 'slug_taken',
             ]],
             'raise code with free text' => ['raise:code_text', [
-                'sqlstate' => null, 'app' => 'job_conflict:', 'msg' => ['code=job_conflict:'], 'status' => 500, 'raw' => '{E}',
+                'sqlstate' => 'P0001', 'app' => 'job_conflict:', 'msg' => ['code=job_conflict:'], 'status' => 500, 'raw' => '{E}',
             ]],
             'raise code colon id' => ['raise:code_colon', [
-                'sqlstate' => null, 'app' => 'not_found:', 'msg' => ['code=not_found:'], 'status' => 500, 'raw' => 'workspace id={E}',
+                'sqlstate' => 'P0001', 'app' => 'not_found:', 'msg' => ['code=not_found:'], 'status' => 500, 'raw' => 'workspace id={E}',
             ]],
             'raise bracket ER' => ['raise:tag_er', [
-                'sqlstate' => null, 'app' => '[ER102]', 'msg' => ['code=[ER102]'], 'status' => 500, 'raw' => 'stock short for {E}',
+                'sqlstate' => 'P0001', 'app' => '[ER102]', 'msg' => ['code=[ER102]'], 'status' => 500, 'raw' => 'stock short for {E}',
             ]],
             'raise bracket public' => ['raise:tag_public', [
                 // a [public:...] RAISE is the developer deliberately publishing its (value-free) text to the API client
-                'sqlstate' => null, 'app' => '[public:code:409]', 'msg' => ['code=[public:code:409]'], 'status' => 409, 'raw' => 'already here',
+                'sqlstate' => 'P0001', 'app' => '[public:code:409]', 'msg' => ['code=[public:code:409]'], 'status' => 409, 'raw' => 'already here',
                 'public_text' => 'already here',
             ]],
             'raise sentence' => ['raise:sentence', [
-                'sqlstate' => null, 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'Insufficient stock for item',
+                'sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'Insufficient stock for item',
             ]],
             'raise value-interpolating' => ['unsafe:value_exists', [
-                'sqlstate' => null, 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => '{E}',
+                'sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => '{E}',
             ]],
             'raise sentence with value' => ['raise:value_only', [
-                'sqlstate' => null, 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'User {E}',
+                'sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'User {E}',
             ]],
             'raise code only in secondary fields' => ['raise:detail', [
-                'sqlstate' => null, 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => '{D}',
+                'sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => '{D}',
             ]],
             // a user-submitted value carrying the public marker, echoed by PostgreSQL in DETAIL: Failing row contains (...)
             'check violation with marker in a value' => ['check_attack', [
@@ -108,18 +108,18 @@ final class RealGatewayErrorsTest extends RealGatewayTestCase
                 'msg' => ['sqlstate=23514'], 'status' => 422, 'raw' => '{A}', 'generic_response' => 'Some of the details',
             ]],
             // values interpolated by RAISE '%' must never be taken for a code
-            'raise bare value Rahul' => ['unsafe:bare_value@Rahul', ['sqlstate' => null, 'app' => null, 'not_msg' => ['code=', 'Rahul'], 'status' => 500, 'raw' => 'Rahul']],
-            'raise bare value jdoe' => ['unsafe:bare_value@jdoe', ['sqlstate' => null, 'app' => null, 'not_msg' => ['code=', 'jdoe'], 'status' => 500, 'raw' => 'jdoe']],
-            'raise bare value dotted' => ['unsafe:bare_value@john.doe', ['sqlstate' => null, 'app' => null, 'not_msg' => ['code=', 'john.doe'], 'status' => 500, 'raw' => 'john.doe']],
-            'raise bare value dashed' => ['unsafe:bare_value@john-smith', ['sqlstate' => null, 'app' => null, 'not_msg' => ['code=', 'john-smith'], 'status' => 500, 'raw' => 'john-smith']],
-            'raise bare value uuid' => ['unsafe:bare_value@9f86d081-884c-7d65-9a2f-eaa0c55ad015', ['sqlstate' => null, 'app' => null, 'not_msg' => ['code=', '9f86d081'], 'status' => 500, 'raw' => '9f86d081-884c']],
+            'raise bare value Rahul' => ['unsafe:bare_value@Rahul', ['sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code=', 'Rahul'], 'status' => 500, 'raw' => 'Rahul']],
+            'raise bare value jdoe' => ['unsafe:bare_value@jdoe', ['sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code=', 'jdoe'], 'status' => 500, 'raw' => 'jdoe']],
+            'raise bare value dotted' => ['unsafe:bare_value@john.doe', ['sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code=', 'john.doe'], 'status' => 500, 'raw' => 'john.doe']],
+            'raise bare value dashed' => ['unsafe:bare_value@john-smith', ['sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code=', 'john-smith'], 'status' => 500, 'raw' => 'john-smith']],
+            'raise bare value uuid' => ['unsafe:bare_value@9f86d081-884c-7d65-9a2f-eaa0c55ad015', ['sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code=', '9f86d081'], 'status' => 500, 'raw' => '9f86d081-884c']],
             // a function echoing two parameters: the first is marker-shaped, the second is another user's name
             'echo two parameters with marker' => ['echo_two', [
-                'sqlstate' => null, 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'Alice Victim', 'generic_response' => 'nothing was changed',
+                'sqlstate' => 'P0001', 'app' => null, 'not_msg' => ['code='], 'status' => 500, 'raw' => 'Alice Victim', 'generic_response' => 'nothing was changed',
                 'forbid_response' => ['Alice', 'attacker'],
             ]],
             'raise smuggling attempt' => ['raise:smuggle', [
-                'sqlstate' => null, 'constraint' => null, 'column' => null, 'app' => null, 'not_msg' => ['code=', 'constraint=', 'column=', 'smuggl' . 'ed'],
+                'sqlstate' => 'P0001', 'constraint' => null, 'column' => null, 'app' => null, 'not_msg' => ['code=', 'constraint=', 'column=', 'smuggl' . 'ed'],
                 'status' => 500, 'raw' => '{SK}',
             ]],
         ];
@@ -170,7 +170,7 @@ final class RealGatewayErrorsTest extends RealGatewayTestCase
 
     private function client(): GatewayClient
     {
-        return new GatewayClient(self::$url, $this->sharedPlatform(), 'main', null, null);
+        return new GatewayClient(self::$url, $this->sharedPlatform(), 'main', null, null, null, $this->sharedPlatformToken());
     }
 
     /** @param array<string,mixed> $x */
@@ -302,8 +302,10 @@ final class RealGatewayErrorsTest extends RealGatewayTestCase
         }
         $this->assertSame($x['app'], $e->getAppErrorCode(), 'app error code');
         $this->assertSame('query_failed', $e->getGatewayError());
-        $this->assertNotNull($e->getClientRef(), 'real gateway sends no correlation id yet: client_ref is generated and labelled as such');
-        $this->assertNull($e->getCorrelationId());
+        // gateway 4.10.1: query_failed bodies carry correlation_id ("gw-" + 12 letters, also logged as ref=); the client
+        // generates its own client_ref only when the gateway sent none
+        $this->assertMatchesRegularExpression('/^gw-[a-z]{12}$/', (string) $e->getCorrelationId(), 'gateway correlation id');
+        $this->assertNull($e->getClientRef(), 'client_ref is generated only when the gateway sent no correlation id');
         foreach ($x['msg'] ?? [] as $needle) {
             $this->assertStringContainsString($needle, $e->getMessage());
         }
@@ -318,6 +320,7 @@ final class RealGatewayErrorsTest extends RealGatewayTestCase
         return [
             'DB_GATEWAY_URL' => self::$url,
             'DB_GATEWAY_PLATFORM' => $this->sharedPlatform(),
+            'DB_GATEWAY_PLATFORM_TOKEN' => $this->sharedPlatformToken(),
             'DB_GATEWAY_SCHEMA_NAME' => 'main',
             'STONESCRIPTPHP_LOG_DIR' => $logDir,
         ];

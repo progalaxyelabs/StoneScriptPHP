@@ -30,7 +30,7 @@ The CLI-only `STONESCRIPT_ALLOW_UNPATCHED_PHP=1` developer override is unchanged
 
 ## composer
 `composer.json` now requires `php >=8.5` so `composer install` does not refuse a distro build; the runtime guard is the authority
-(this replaces the "deliberate and permanent" stance in UPGRADING-13.2.1.md).
+(this replaces the "deliberate and permanent" stance in ../upgrading/UPGRADING-13.2.1.md).
 
 ## Owner steps to add a distro row
 Read the distro's tracker for both CVEs, take the fixed package version for that release, add

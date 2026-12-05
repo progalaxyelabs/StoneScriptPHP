@@ -1,6 +1,6 @@
 {
     "name": "progalaxyelabs/stonescriptphp",
-    "version": "16.1.1",
+    "version": "16.1.2",
     "description": "Core Framework Library - Use progalaxyelabs/stonescriptphp-server to create new projects. Modern PHP backend framework for building APIs with PostgreSQL. Installed automatically as a dependency when you create projects with stonescriptphp-server.",
     "type": "library",
     "license": "MIT",
@@ -65,7 +65,13 @@
         }
     },
     "scripts": {
-        "test": "phpunit"
+        "test": "phpunit",
+        "analyse": [
+            "@analyse:framework",
+            "@analyse:binding"
+        ],
+        "analyse:framework": "phpstan analyse -c tools/phpstan/phpstan.neon --no-progress",
+        "analyse:binding": "phpstan analyse -c tools/phpstan/phpstan-binding.neon --no-progress"
     },
     "config": {
         "sort-packages": true,

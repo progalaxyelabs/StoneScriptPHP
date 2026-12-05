@@ -38,7 +38,10 @@ final class RealGatewayCliTest extends RealGatewayTestCase
                 . "  ('22222222-2222-2222-2222-222222222222', 'seed.sentinel@e2e.test', 'Seed Two');\n",
         ]);
         $this->lastPlatform = $this->newPlatformName('e2eseed');
-        [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $this->lastPlatform, ['--retry=1', '--delay=0']);
+        $deployTokenFile = $this->newDeployTokenFile();
+        [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $this->lastPlatform, [
+            '--retry=1', '--delay=0', '--issue-deploy-token=' . $deployTokenFile,
+        ]);
         $this->assertNotSame(0, $code, 'a failing seed must fail the command');
         $this->assertClean($out, 'seed failure stdout');
         $this->assertClean($err, 'seed failure stderr');
@@ -49,9 +52,14 @@ final class RealGatewayCliTest extends RealGatewayTestCase
         $this->assertStringContainsString('error details withheld', $both);
 
         // PINNED FORMAT: a failed seeder cause joins message and detail with ' - ' (not the ' | DETAIL: ' of /call)
-        $this->assertSame(1, preg_match('/DB_GATEWAY_PLATFORM_TOKEN=(\S+)/', $out, $m), 'token printed at step 3');
+        // gateway 4.10.0 token scopes: /admin/database/create takes a DEPLOY token (a runtime token only creates a fresh
+        // tenant database), so a runtime token is refused with 403 and the deploy token reaches the seed failure (500)
         $platform = $this->lastPlatform;
-        [$status, $body] = $this->post('/admin/database/create', ['platform' => $platform, 'schema_name' => 'main'], $m[1]);
+        $runtimeToken = $this->provisionRuntimeToken($project, $platform, $deployTokenFile);
+        [$status] = $this->post('/admin/database/create', ['platform' => $platform, 'schema_name' => 'main'], $runtimeToken);
+        $this->assertSame(403, $status, 'a runtime token must not create the main database');
+        $deployToken = trim((string) file_get_contents($deployTokenFile));
+        [$status, $body] = $this->post('/admin/database/create', ['platform' => $platform, 'schema_name' => 'main'], $deployToken);
         $this->assertSame(500, $status);
         $cause = (string) ($body['cause'] ?? '');
         $this->assertStringStartsWith('duplicate key value violates unique constraint "users_email_key" - Key (email)=(', $cause);
@@ -62,10 +70,12 @@ final class RealGatewayCliTest extends RealGatewayTestCase
     {
         $platform = $this->newPlatformName('e2emig');
         $project = $this->makeProject();
-        [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $platform, ['--retry=1', '--delay=0']);
+        $deployTokenFile = $this->newDeployTokenFile();
+        [$out, $err, $code] = $this->runCli('gateway-register-main.php', $project, $platform, [
+            '--retry=1', '--delay=0', '--issue-deploy-token=' . $deployTokenFile,
+        ]);
         $this->assertSame(0, $code, "registration must succeed first:\n$out\n$err");
-        $this->assertSame(1, preg_match('/DB_GATEWAY_PLATFORM_TOKEN=(\S+)/', $out, $m));
-        $token = $m[1];
+        $token = $this->provisionRuntimeToken($project, $platform, $deployTokenFile);
 
         // the fixture ships no migrations/ dir (git does not track empty dirs)
         if (!is_dir($project . '/src/postgresql/main/postgresql/migrations')) {
@@ -75,7 +85,10 @@ final class RealGatewayCliTest extends RealGatewayTestCase
             $project . '/src/postgresql/main/postgresql/migrations/20261021_000001_bad_data.pgsql',
             "INSERT INTO users (email, name) VALUES ('mig.sentinel@e2e.test', 'A'), ('mig.sentinel@e2e.test', 'B');\n"
         );
-        [$out, $err, $code] = $this->runCli('gateway-migrate-main.php', $project, $platform, ['--retry=1', '--delay=0'], ['DB_GATEWAY_PLATFORM_TOKEN' => $token]);
+        [$out, $err, $code] = $this->runCli('gateway-migrate-main.php', $project, $platform, ['--retry=1', '--delay=0'], [
+            'DB_GATEWAY_PLATFORM_TOKEN' => $token,
+            'DB_GATEWAY_DEPLOY_TOKEN_FILE' => $deployTokenFile,
+        ]);
         $this->assertNotSame(0, $code, 'a failing migration must fail the command');
         $this->assertClean($out, 'migration failure stdout');
         $this->assertClean($err, 'migration failure stderr');
@@ -85,7 +98,9 @@ final class RealGatewayCliTest extends RealGatewayTestCase
         $this->assertStringContainsString('constraint=users_email_key', $both);
 
         // PINNED FORMAT: a failed migration cause is '<message> - <detail> (HINT: ...)' and names the file in `message`
-        [$status, $body] = $this->post('/v2/migrate', ['platform' => $platform, 'schema_name' => 'main'], $token);
+        // gateway 4.10.0: /v2/migrate of an existing database takes a deploy token (a runtime token gets 403)
+        $deployToken = trim((string) file_get_contents($deployTokenFile));
+        [$status, $body] = $this->post('/v2/migrate', ['platform' => $platform, 'schema_name' => 'main'], $deployToken);
         $this->assertSame(500, $status);
         $this->assertSame('Migration 20261021_000001_bad_data.pgsql failed', $body['message'] ?? null);
         $cause = (string) ($body['cause'] ?? '');

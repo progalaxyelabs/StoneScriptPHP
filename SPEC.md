@@ -2,8 +2,8 @@
 
 This document defines the **prescriptive contract** for the StoneScriptPHP framework — the core library that powers all platform APIs. It describes what the framework is *meant* to do. Code that contradicts this spec should be fixed; this spec should not be reverse-engineered from code.
 
-**Version:** 1.0.0 (April 2026)
-**Framework version:** v3.20.x
+**Document version:** 1.0.0 (April 2026)
+**Framework version:** see the [CHANGELOG](CHANGELOG.md) for the current release. This spec was last reviewed against v3.20.x, so newer releases may have changed details.
 
 ---
 

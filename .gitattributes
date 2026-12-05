@@ -4,6 +4,7 @@
 /integration-tests        export-ignore
 /test-results             export-ignore
 /artifacts                export-ignore
+/tools                    export-ignore
 /.github                  export-ignore
 /.gitattributes           export-ignore
 /.gitleaksignore          export-ignore

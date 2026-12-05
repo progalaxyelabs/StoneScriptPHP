@@ -13,7 +13,7 @@ namespace StoneScriptPHP\Persistence;
  *
  * PRIVACY CONTRACT. `getMessage()` is ALWAYS safe to show a user: either a framework-classified generic
  * sentence or an explicitly PUBLIC business message the SQL function marked as such (see
- * {@see isPublic()} and docs/PERSISTENCE-CONTRACT.md). The raw database text is NEVER the message; it lives
+ * {@see isPublic()} and docs/guides/PERSISTENCE-CONTRACT.md). The raw database text is NEVER the message; it lives
  * only in `getPrevious()` (never public; platform code may inspect it, loggers must go through
  * {@see LogSanitizer}).
  */

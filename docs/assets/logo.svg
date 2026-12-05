@@ -1,0 +1,35 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="StoneScriptPHP">
+  <title>StoneScriptPHP (Backend Server)</title>
+  <!-- Official stone, gradients and shadow from the StoneScriptPHP repo; the < > brackets are replaced by "php" (owner request 2026-12-04).
+       The unchanged official brackets version is kept as stonescriptphp-official-brackets.svg -->
+  <defs>
+    <linearGradient id="stoneGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#5a6a7a;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#3d4a57;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#2c3541;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="accentGradient" gradientUnits="userSpaceOnUse" x1="140" y1="190" x2="370" y2="318">
+      <stop offset="0%" style="stop-color:#52c5f5;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#3498db;stop-opacity:1" />
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3"/>
+      <feOffset dx="2" dy="2" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.3"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g transform="translate(256 256) scale(1.25) translate(-256 -250)"><!-- stone enlarged 25% to cut the padding (owner 2026-12-05) -->
+  <path d="M 256 80 L 380 140 L 420 240 L 380 380 L 200 420 L 92 340 L 92 180 L 180 100 Z" fill="url(#stoneGradient)" stroke="#1a2129" stroke-width="4" filter="url(#shadow)"/>
+  <ellipse cx="150" cy="200" rx="15" ry="12" fill="#4a5a6a" opacity="0.4"/>
+  <ellipse cx="320" cy="280" rx="20" ry="15" fill="#2a3a4a" opacity="0.3"/>
+  <ellipse cx="240" cy="350" rx="12" ry="10" fill="#4a5a6a" opacity="0.3"/>
+  <ellipse cx="200" cy="140" rx="40" ry="25" fill="#6a7a8a" opacity="0.3"/>
+  <!-- "php", drawn as round-capped strokes in the same style as the old brackets -->
+  <g fill="none" stroke="url(#accentGradient)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" filter="url(#shadow)">
+    <path d="M150 224 V316"/><circle cx="176" cy="250" r="26"/>
+    <path d="M226 190 V276"/><path d="M226 250 C226 218 280 218 280 250 V276"/>
+    <path d="M304 224 V316"/><circle cx="330" cy="250" r="26"/>
+  </g>
+  </g>
+</svg>

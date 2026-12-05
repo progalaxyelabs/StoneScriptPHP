@@ -5,10 +5,10 @@
 # whole framework to max is a separate, much larger effort outside this
 # feature's scope.
 #
-# Run: php vendor/bin/phpstan analyse -c phpstan-binding.neon
+# Run from the repo root: composer analyse:binding
 parameters:
     level: max
     paths:
-        - src/Binding
-        - src/ITypedRouteHandler.php
+        - %currentWorkingDirectory%/src/Binding
+        - %currentWorkingDirectory%/src/ITypedRouteHandler.php
     treatPhpDocTypesAsCertain: false
