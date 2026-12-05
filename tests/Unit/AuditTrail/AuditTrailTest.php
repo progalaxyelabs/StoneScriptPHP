@@ -304,6 +304,20 @@ final class AuditTrailTest extends TestCase
         $this->trail()->restore('not-a-uuid', 'x');
     }
 
+    public function test_restore_reports_the_secret_columns_it_could_not_restore(): void
+    {
+        $this->respond = static fn (): array => [[
+            'o_rows' => 1, 'o_tables' => '{"public.users": 1}', 'o_blanked' => '{"public.users": ["password_hash", "api_key"]}',
+            'o_skipped' => '{"public.staff_backup_codes": 2}',
+        ]];
+        $r = $this->trail()->restore(self::GROUP, 'mistake');
+        $this->assertSame(['public.users' => ['password_hash', 'api_key']], $r->blankedColumns);
+        $this->assertSame(['public.staff_backup_codes' => 2], $r->skippedRows);
+
+        $this->respond = static fn (): array => [['o_rows' => 1, 'o_tables' => '{}', 'o_blanked' => '{}']];
+        $this->assertSame([], $this->trail()->restore(self::GROUP, 'again')->blankedColumns);
+    }
+
     // ------------------------------------------------------------------ owner-only reads
 
     private function verifier(bool $answer, ?\ArrayObject &$asked = null): AuditOwnerVerifier

@@ -117,9 +117,45 @@ with `php stone generate audit-trail --update` (files you edited, recognisable b
 the table declaration is never rewritten), commit, and migrate main and every tenant database. A database without the
 functions answers `AuditTrail` calls with 503 `framework_audit_unavailable`.
 
+## Secret columns (16.1.1)
+
+A secret is never stored in the audit trail. In the copy of a deleted row and in the old / new pair of an update, a
+secret column is written as the text `"[blanked]"`; every other column (personal data included) is stored as it is.
+The database function `framework_audit_is_secret` is the only place that decides.
+
+- Default name patterns (case-insensitive): `password`, `passwd`, `secret` (client_secret, totp_secret_enc,
+  two_factor_secret, ...), `token` as a word (access_token, refresh_token, id_token, token_hash, card_token, ...),
+  `api_key`, `private_key`, `key_hash`, `totp_*`, `backup_code*`, `refresh_*`, `auth_code` / `authorization_code` /
+  `device_code` / `user_code` / `otp_code`, `code_hash`, `code_verifier`, and a column named exactly `pin` or `pwd`.
+- Metadata of a secret stays readable: a name ending in `_at`, `_enabled`, `_step`, `_last4`, `_count`, `_id`, `_type`,
+  `_scope`, `_version`, `_exp`, `_ttl`, `_name`, `_status`, `_used`, `_len`, `_length`, or starting with `has_` / `is_`
+  (`token_expires_at`, `totp_enabled`, `rzp_secret_last4`, `client_id`). `pincode` and request / ip / image / commit
+  hashes are not secrets.
+- Per-platform override: edit `framework_audit_secret_overrides()` (generated once, never refreshed by `--update`):
+  `{"public.users": {"secret": ["recovery_phrase"], "keep": ["token_label"]}, "*": {"secret": ["pin_note"]}}`.
+  `secret` always blanks, `keep` never blanks. Migrate main and every tenant after editing.
+- Why a marker and not NULL: an auditor still sees that a value existed, and in an update that it was set, changed or
+  cleared (`["[blanked]", "[blanked]"]`); NULL would look like "had no password". A column that already was NULL stays
+  NULL (an OAuth-only account has no password, and that is worth keeping).
+- Restore never writes the marker back. A blanked column is left out of the INSERT, so it comes back NULL (or its column
+  default), and `AuditRemoval::$blankedColumns` (`{"public.users": ["password_hash"]}`) tells the caller which columns
+  to have the user set again (for example a password reset). If a blanked column is `NOT NULL` without a default the
+  whole restore is refused (`framework_audit_restore_secret_required`, nothing restored): give the column a default or
+  restore by hand.
+- Only text, bytes and arrays are blanked; numbers and booleans never are (`token_number`, `token_valid` are business
+  data). Only top-level columns are checked: a secret nested inside a JSON column is NOT found.
+- A secret in the primary key (a token hash, a backup-code hash) is blanked in `row_pk` / `row_pks` too. Such a row
+  cannot be restored (its key was never kept): restore skips it, restores the rest of the group and reports the skipped
+  rows in `AuditRemoval::$skippedRows`. Deleting through the audit trail a row that carries credentials is therefore
+  one-way for those credential rows (the user logs in again / gets new codes).
+- If you edited `framework_audit_delete.pgsql` or `framework_audit_append.pgsql` yourself, `--update` keeps your file
+  and blanking is NOT active in it: port the `framework_audit_blank_row(...)` calls by hand.
+- Audit copies written by 16.1.0 (before this release) still hold the original values. Refresh the SQL
+  (`php stone generate audit-trail --update`), migrate, then decide whether to scrub older records.
+
 ## Not covered
 
-- Values are stored as they are: a password hash or token in a deleted row or a changed column is kept like any other
-  value. Do not delete or update secret columns through the audit trail without deciding that first.
+- Every value except a secret is stored as it is, personal data (emails, names, phones) included.
+- Secret columns are never stored. See "Secret columns" below.
 - A trigger on your tables that deletes OTHER rows is outside the audit trail.
 - When a whole tenant database is removed by the gateway, its audit trail survives only in the gateway's dump archive.

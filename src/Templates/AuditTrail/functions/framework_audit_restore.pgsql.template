@@ -3,7 +3,9 @@
 --
 -- Refuses (nothing is restored) when: the group is unknown; it was already restored; a row with the same primary key
 -- exists again (named in the error); the table is gone or a recorded column no longer exists. Any other constraint
--- violation (a unique key taken since) fails the whole restore. The delete records themselves are never changed.
+-- violation (a unique key taken since) fails the whole restore. Secret columns were recorded as "[blanked]" and come
+-- back NULL (or their default): o_blanked = {"table": ["column", ...]} names them so the caller can have the user reset
+-- them (e.g. a password). A blanked column that is NOT NULL without a default refuses the whole restore. The delete records themselves are never changed.
 CREATE OR REPLACE FUNCTION framework_audit_restore(
     p_removal_group UUID,
     p_actor_id      TEXT,
@@ -15,7 +17,7 @@ CREATE OR REPLACE FUNCTION framework_audit_restore(
     p_platform_code TEXT,
     p_tenant_id     TEXT
 )
-RETURNS TABLE (o_rows INTEGER, o_tables JSONB)
+RETURNS TABLE (o_rows INTEGER, o_tables JSONB, o_blanked JSONB, o_skipped JSONB)
 LANGUAGE plpgsql AS $$
 DECLARE
     v_row     RECORD;
@@ -27,6 +29,11 @@ DECLARE
     v_label   TEXT;
     v_count   INTEGER := 0;
     v_tables  JSONB := '{}';
+    v_blanked JSONB := '{}';
+    v_skipped JSONB := '{}';
+    v_bcols  TEXT[];
+    v_notnull TEXT;
+    v_rec     JSONB;
 BEGIN
     IF p_removal_group IS NULL THEN
         RAISE EXCEPTION 'framework_audit_invalid: removal_group is required';
@@ -83,6 +90,12 @@ BEGIN
         IF v_pkcols IS NULL THEN
             RAISE EXCEPTION 'framework_audit_schema_drift: table % has no primary key now', v_label;
         END IF;
+        -- A row whose PRIMARY KEY is a secret (a token hash, a backup-code hash) cannot be put back: its key was never
+        -- kept. It is skipped, not restored, and counted in o_skipped; the rest of the group is restored.
+        IF EXISTS (SELECT 1 FROM unnest(v_pkcols) c WHERE v_row.row_pk ->> c = '[blanked]') THEN
+            v_skipped := v_skipped || jsonb_build_object(v_label, coalesce((v_skipped->>v_label)::INTEGER, 0) + 1);
+            CONTINUE;
+        END IF;
         EXECUTE format(
             'SELECT EXISTS (SELECT 1 FROM %s t WHERE (%s) = (SELECT %s FROM jsonb_populate_record(NULL::%s, $1) r))',
             v_rel,
@@ -95,15 +108,34 @@ BEGIN
             RAISE EXCEPTION 'framework_audit_restore_conflict: a row of % exists again', v_label;
         END IF;
 
+        -- Columns recorded as "[blanked]" (secrets) are NOT restored: the marker text is never written back. They are
+        -- left out of the INSERT, so they come back NULL (or their column default); the caller is told which (o_blanked).
+        SELECT array_agg(k ORDER BY k) INTO v_bcols
+        FROM jsonb_each(v_row.record) e(k, v)
+        WHERE e.v = to_jsonb('[blanked]'::TEXT);
+        v_rec := v_row.record;
+        IF v_bcols IS NOT NULL THEN
+            SELECT string_agg(a.attname, ', ') INTO v_notnull
+            FROM pg_attribute a
+            WHERE a.attrelid = v_rel AND a.attname = ANY (v_bcols) AND a.attnum > 0 AND NOT a.attisdropped
+              AND a.attnotnull AND NOT a.atthasdef AND a.attidentity = '';
+            IF v_notnull IS NOT NULL THEN
+                RAISE EXCEPTION 'framework_audit_restore_secret_required: %: column(s) % hold a blanked secret and are NOT NULL without a default; the value was never kept, nothing was restored',
+                    v_label, v_notnull;
+            END IF;
+            v_rec := v_rec - v_bcols;
+            v_blanked := v_blanked || jsonb_build_object(v_label, to_jsonb(v_bcols));
+        END IF;
+
         -- Only the recorded columns, never generated ones (identity values are put back as they were).
         SELECT string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) INTO v_cols
         FROM pg_attribute a
         WHERE a.attrelid = v_rel AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
-          AND v_row.record ? a.attname;
+          AND v_rec ? a.attname;
         EXECUTE format(
             'INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM jsonb_populate_record(NULL::%s, $1)',
             v_rel, v_cols, v_cols, v_rel
-        ) USING v_row.record;
+        ) USING v_rec;
 
         INSERT INTO framework_audit_records (
             occurred_at, action, actor_id, actor_kind, reason, source_task, request_id, source, platform_code, tenant_id,
@@ -119,6 +151,8 @@ BEGIN
 
     o_rows := v_count;
     o_tables := v_tables;
+    o_blanked := v_blanked;
+    o_skipped := v_skipped;
     RETURN NEXT;
 END;
 $$;

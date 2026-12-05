@@ -92,11 +92,15 @@ BEGIN
            coalesce(NULLIF(e->>'table_schema', ''), 'public'), e->>'table_name',
            -- canonical keys: every value as text ({"id": "7"}), the form framework_audit_delete records
            CASE WHEN e->>'action' IN ('create', 'update') THEN
-               (SELECT jsonb_object_agg(k.key, k.value #>> '{}') FROM jsonb_each(e->'row_pk') k) END,
+               framework_audit_blank_row(coalesce(NULLIF(e->>'table_schema', ''), 'public'), e->>'table_name',
+                   (SELECT jsonb_object_agg(k.key, k.value #>> '{}') FROM jsonb_each(e->'row_pk') k), 'row') END,
            CASE WHEN e->>'action' = 'retrieve' THEN
-               (SELECT jsonb_agg((SELECT jsonb_object_agg(k.key, k.value #>> '{}') FROM jsonb_each(p.value) k) ORDER BY p.ord)
+               (SELECT jsonb_agg(framework_audit_blank_row(coalesce(NULLIF(e->>'table_schema', ''), 'public'), e->>'table_name',
+                   (SELECT jsonb_object_agg(k.key, k.value #>> '{}') FROM jsonb_each(p.value) k), 'row') ORDER BY p.ord)
                 FROM jsonb_array_elements(e->'row_pks') WITH ORDINALITY AS p(value, ord)) END,
-           CASE WHEN e->>'action' = 'update' THEN e->'changes' END
+           -- secret columns are recorded as "[blanked]" (framework_audit_is_secret decides), never by value
+           CASE WHEN e->>'action' = 'update' THEN
+               framework_audit_blank_row(coalesce(NULLIF(e->>'table_schema', ''), 'public'), e->>'table_name', e->'changes', 'changes') END
     FROM jsonb_array_elements(p_entries) e;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     RETURN v_n;

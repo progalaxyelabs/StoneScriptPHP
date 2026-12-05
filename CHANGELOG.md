@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.1.1]
+
+PATCH. Run `php stone generate audit-trail --update`, commit, then migrate main and every tenant database.
+
+### Changed
+- The audit trail no longer stores secrets. Password hashes, tokens (access, refresh, id, reset, device), OAuth client
+  secrets, authorization codes, PKCE verifiers, API keys and TOTP secrets are written as `"[blanked]"` in deleted-row
+  copies and in update old/new pairs (default name patterns + the platform's `framework_audit_secret_overrides()`);
+  every other value is kept. `restore()` puts a blanked column back as NULL (or its default) and returns it in the new
+  `AuditRemoval::$blankedColumns`; a blanked `NOT NULL` column without a default refuses the restore.
+- `framework_audit_restore` returns two more columns, `o_blanked` and `o_skipped` (the gateway redeploys the function on
+  the changed signature). A row whose primary key is itself a secret (token hash) is skipped on restore
+  (`AuditRemoval::$skippedRows`); `row_pk` / `row_pks` blank such keys too. Numbers and booleans are never blanked.
+
+### Added
+- SQL functions `framework_audit_is_secret`, `framework_audit_blank_row`, and the platform-owned
+  `framework_audit_secret_overrides` (created once, never refreshed). See `docs/AUDIT-TRAIL.md`.
+
 ## [16.1.0]
 
 MINOR, additive. See `UPGRADING-16.1.md` and `docs/AUDIT-TRAIL.md`.

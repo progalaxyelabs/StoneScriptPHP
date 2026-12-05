@@ -59,7 +59,7 @@ INSERT INTO orders SELECT ('bbbbbbbb-0000-4000-8000-' || lpad(g::text, 12, '0'))
 SQL
 
 # ---------------------------------------------------------------- gateway order: functions, then tables (twice)
-for f in framework_audit_ensure_partition framework_audit_attach_month framework_audit_pk_columns framework_audit_append framework_audit_delete framework_audit_restore framework_audit_query; do load "$T/functions/$f.pgsql.template"; done
+for f in framework_audit_secret_overrides framework_audit_is_secret framework_audit_blank_row framework_audit_ensure_partition framework_audit_attach_month framework_audit_pk_columns framework_audit_append framework_audit_delete framework_audit_restore framework_audit_query; do load "$T/functions/$f.pgsql.template"; done
 load "$T/main/functions/framework_audit_is_tenant_owner.pgsql.template"
 load "$T/tables/framework_audit_records.pgsql.template"
 load "$T/tables/framework_audit_records.pgsql.template"
@@ -201,6 +201,82 @@ expect_error "H: restore refuses a column whose type changed" "SELECT * FROM fra
 expect "H: nothing restored" "0" "$(val "SELECT count(*) FROM typed")"
 # M3: the row bound stops the walk early (does not fetch every child first)
 expect_error "H: a wide fan-out is refused by the bound" "SELECT * FROM framework_audit_delete('customers', '{\"id\": 5}', 'u', 'user', 'r', NULL, NULL, NULL, NULL, NULL, 3)" "more than 3 rows"
+
+# ---------------------------------------------------------------- I. secret columns are blanked
+SECRETS="password_hash password signin_password_hash portal_password_hash password_reset_token token token_hash access_token refresh_token id_token refresh_token_hash access_token_encrypted refresh_token_encrypted auth_code authorization_code user_code_hash device_code_hash device_token_hash device_token_plain code_hash code_verifier client_secret client_secret_hash secret_hash two_factor_secret totp_secret_enc totp_pending_enc backup_code_hashes rzp_key_secret_enc api_key apikey key_hash private_key email_verification_token verification_token cancel_token card_token encrypted_token otp_code pin refresh_expiry_secret TOTP_SECRET_ENC"
+for c in $SECRETS; do expect "I: default pattern treats [$c] as secret" "t" "$(val "SELECT framework_audit_is_secret('public','any','$c')")"; done
+PLAIN="id name email phone pincode request_hash ip_hash img_hash commit_hash token_expires_at refresh_expires_at password_changed_at password_version totp_enabled totp_confirmed_at totp_last_step rzp_secret_last4 token_type token_id client_id scope revoked_at has_password is_active hsn_code plan_code code currency invoice_hash"
+for c in $PLAIN; do expect "I: [$c] is NOT secret" "f" "$(val "SELECT framework_audit_is_secret('public','any','$c')")"; done
+
+sql <<'SQL'
+CREATE TABLE accounts (id INT PRIMARY KEY, email TEXT, pincode TEXT, password_hash TEXT NOT NULL, api_key TEXT, access_token_encrypted BYTEA,
+  refresh_token TEXT, id_token TEXT, auth_code TEXT, code_verifier TEXT, client_secret TEXT, token_hash TEXT, totp_secret_enc TEXT,
+  totp_enabled BOOLEAN, token_expires_at TIMESTAMPTZ, request_hash TEXT, scope TEXT, legacy_pin TEXT);
+CREATE TABLE social_users (id INT PRIMARY KEY, email TEXT, password_hash TEXT, api_key TEXT NOT NULL DEFAULT 'none', refresh_token TEXT, pincode TEXT);
+INSERT INTO accounts VALUES (1, 'pii@example.test', '560001', '$2y$hash-1', 'key-AAA', '\xdeadbeef', 'rt-1', 'idt-1', 'code-1', 'ver-1', 'cs-1', 'th-1', 'totp-1',
+  TRUE, '2030-01-01 00:00+00', 'rq-1', 'read write', 'keepme');
+INSERT INTO social_users VALUES (1, 'oauth@example.test', NULL, 'key-BBB', 'rt-2', '560002');
+SQL
+sql -c "CREATE TABLE snapa AS SELECT to_jsonb(x) j FROM accounts x WHERE id=1" >/dev/null
+GA="$(val "SELECT o_removal_group FROM framework_audit_delete('accounts', '{\"id\": 1}', 'u', 'user', 'secrets', NULL, NULL, NULL, NULL, NULL, NULL)")"
+REC="SELECT record FROM framework_audit_records WHERE removal_group='$GA' AND action='delete'"
+for c in password_hash api_key access_token_encrypted refresh_token id_token auth_code code_verifier client_secret token_hash totp_secret_enc; do
+  expect "I: deleted row: [$c] is blanked" "[blanked]" "$(val "SELECT ($REC)->>'$c'")"
+done
+expect "I: deleted row: no secret value anywhere in the audit copy" "0" "$(val "SELECT count(*) FROM framework_audit_records WHERE removal_group='$GA' AND record::text ~ '(hash-1|key-AAA|deadbeef|rt-1|idt-1|code-1|ver-1|cs-1|th-1|totp-1)'")"
+expect "I: deleted row: every other column intact (PII, metadata, plain)" "pii@example.test|560001|true|2030-01-01T00:00:00+00:00|rq-1|read write|keepme" "$(val "SELECT concat_ws('|', ($REC)->>'email', ($REC)->>'pincode', ($REC)->>'totp_enabled', ($REC)->>'token_expires_at', ($REC)->>'request_hash', ($REC)->>'scope', ($REC)->>'legacy_pin')")"
+expect "I: deleted row: exactly the secret keys differ from the original" "10" "$(val "SELECT count(*) FROM jsonb_each((SELECT j FROM snapa)) o JOIN jsonb_each(($REC)) a USING (key) WHERE o.value IS DISTINCT FROM a.value")"
+expect_error "I: restore of a NOT NULL secret without default is refused, naming the column" "SELECT * FROM framework_audit_restore('$GA', 'u', 'user', 'r', NULL, NULL, NULL, NULL, NULL)" "framework_audit_restore_secret_required: public.accounts: column(s) password_hash"
+expect "I: refused restore restored nothing" "0" "$(val "SELECT count(*) FROM accounts")"
+
+# NULL secret stays NULL, a secret with a default is restored, bytea/others fine, warning returned, marker never written
+GS="$(val "SELECT o_removal_group FROM framework_audit_delete('social_users', '{\"id\": 1}', 'u', 'user', 'secrets', NULL, NULL, NULL, NULL, NULL, NULL)")"
+RS="SELECT record FROM framework_audit_records WHERE removal_group='$GS' AND action='delete'"
+expect "I: a NULL secret stays NULL (no password) while a set one is blanked" "null|[blanked]|[blanked]|oauth@example.test|560002" "$(val "SELECT concat_ws('|', coalesce(jsonb_typeof(($RS)->'password_hash'), 'x'), ($RS)->>'api_key', ($RS)->>'refresh_token', ($RS)->>'email', ($RS)->>'pincode')")"
+expect "I: restore returns the blanked columns as a warning" '{"public.social_users": ["api_key", "refresh_token"]}' "$(val "SELECT o_blanked FROM framework_audit_restore('$GS', 'u', 'user', 'r', NULL, NULL, NULL, NULL, NULL)")"
+expect "I: restored: secrets NULL / default, never the marker; other columns as they were" "oauth@example.test|560002|none" "$(val "SELECT concat_ws('|', email, pincode, password_hash, api_key, refresh_token) FROM social_users WHERE id=1")"
+expect "I: the marker text never reached a live table" "0" "$(val "SELECT count(*) FROM social_users WHERE to_jsonb(social_users)::text LIKE '%blanked%'")"
+
+# updates: old and new blanked, other changed columns kept; NULL -> value shows the set
+UP='[{"action":"update","table_name":"social_users","row_pk":{"id":1},"changes":{"refresh_token":["old-secret","new-secret"],"password_hash":[null,"$2y$x"],"email":["a@x.test","b@x.test"],"api_key":["k1",null]}}]'
+sql -tA -c "SELECT framework_audit_append('u','user',NULL,NULL,NULL,NULL,'$UP')" >/dev/null
+expect "I: update: secret old/new blanked, NULL kept, other columns intact" '{"email": ["a@x.test", "b@x.test"], "api_key": ["[blanked]", null], "password_hash": [null, "[blanked]"], "refresh_token": ["[blanked]", "[blanked]"]}' "$(val "SELECT changes FROM framework_audit_records WHERE action='update' AND table_name='social_users' ORDER BY id DESC LIMIT 1")"
+expect "I: update: no secret value stored" "0" "$(val "SELECT count(*) FROM framework_audit_records WHERE action='update' AND table_name='social_users' AND changes::text ~ '(old-secret|new-secret|2y|k1)'")"
+
+# numbers / booleans are business data, never blanked; more default names
+sql <<'SQL'
+CREATE TABLE tickets (id INT PRIMARY KEY, token_number INT, token_valid BOOLEAN, mgmt_secret_gen INT, refresh_token TEXT);
+INSERT INTO tickets VALUES (1, 42, TRUE, 3, 'rt-t');
+SQL
+sql -tA -c "SELECT framework_audit_delete('tickets', '{\"id\": 1}', 'u', 'user', 'typed', NULL, NULL, NULL, NULL, NULL, NULL)" >/dev/null
+expect "I: number / boolean columns with secret-looking names keep their values, the text secret is blanked" "42|true|3|[blanked]" "$(val "SELECT concat_ws('|', record->>'token_number', record->>'token_valid', record->>'mgmt_secret_gen', record->>'refresh_token') FROM framework_audit_records WHERE table_name='tickets' AND action='delete'")"
+expect "I: update of number/boolean keeps old/new, text secret blanked" '{"token_number": [1, 2], "refresh_token": ["[blanked]", "[blanked]"]}' "$(sql -tA -c "SELECT framework_audit_append('u','user',NULL,NULL,NULL,NULL,'[{\"action\":\"update\",\"table_name\":\"tickets\",\"row_pk\":{\"id\":1},\"changes\":{\"token_number\":[1,2],\"refresh_token\":[\"a\",\"b\"]}}]')" >/dev/null; val "SELECT changes FROM framework_audit_records WHERE action='update' AND table_name='tickets'")"
+for c in recovery_code verification_code reset_code magic_code access_key signing_key hmac_key license_key otp_hash pin_hash oauth_tokens push_tokens passcode salt credentials; do expect "I: default pattern treats [$c] as secret" "t" "$(val "SELECT framework_audit_is_secret('public','any','$c')")"; done
+
+# a secret PRIMARY KEY (token hash): never stored in row_pk, create/update/retrieve either; restore skips that row, restores the rest
+sql <<'SQL'
+CREATE TABLE sessions_x (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE session_tokens (token_hash TEXT PRIMARY KEY, session_id INT NOT NULL REFERENCES sessions_x (id), note TEXT);
+INSERT INTO sessions_x VALUES (1, 'phone');
+INSERT INTO session_tokens VALUES ('sha256-SECRETKEY', 1, 'n1');
+SQL
+RC="$(val "SELECT o_removal_group || '|' || o_rows FROM framework_audit_delete('sessions_x', '{\"id\": 1}', 'u', 'user', 'secret pk', NULL, NULL, NULL, NULL, NULL, NULL)")"
+GP="${RC%%|*}"
+expect "I: secret primary key is blanked in row_pk and record; 2 rows moved" "[blanked]|[blanked]|2" "$(val "SELECT (SELECT row_pk->>'token_hash' FROM framework_audit_records WHERE removal_group='$GP' AND table_name='session_tokens') || '|' || (SELECT record->>'token_hash' FROM framework_audit_records WHERE removal_group='$GP' AND table_name='session_tokens') || '|' || '${RC##*|}'")"
+expect "I: secret primary key value is nowhere in the audit table" "0" "$(val "SELECT count(*) FROM framework_audit_records WHERE row_pk::text LIKE '%SECRETKEY%' OR record::text LIKE '%SECRETKEY%'")"
+OUTR="$(val "SELECT o_rows || '|' || o_skipped::text FROM framework_audit_restore('$GP', 'u', 'user', 'r', NULL, NULL, NULL, NULL, NULL)")"
+expect "I: restore skips the secret-key row, restores the parent, reports the skip" '1|{"public.session_tokens": 1}' "$OUTR"
+expect "I: parent is back, token row is not" "1|0" "$(val "SELECT (SELECT count(*) FROM sessions_x) || '|' || (SELECT count(*) FROM session_tokens)")"
+sql -tA -c "SELECT framework_audit_append('u','user',NULL,NULL,NULL,NULL,'[{\"action\":\"create\",\"table_name\":\"session_tokens\",\"row_pk\":{\"token_hash\":\"sha256-SECRETKEY2\"}},{\"action\":\"retrieve\",\"table_name\":\"session_tokens\",\"row_pks\":[{\"token_hash\":\"sha256-SECRETKEY3\"}]},{\"action\":\"update\",\"table_name\":\"session_tokens\",\"row_pk\":{\"token_hash\":\"sha256-SECRETKEY4\"},\"changes\":{\"note\":[\"a\",\"b\"]}}]')" >/dev/null
+expect "I: create / retrieve / update keys on a secret pk are blanked, nothing leaks" "0" "$(val "SELECT count(*) FROM framework_audit_records WHERE row_pk::text LIKE '%SECRETKEY%' OR row_pks::text LIKE '%SECRETKEY%'")"
+expect "I: retrieve keeps its shape" '[{"token_hash": "[blanked]"}]' "$(val "SELECT row_pks FROM framework_audit_records WHERE action='retrieve' AND table_name='session_tokens'")"
+
+# platform override: add a secret column, exempt a default one; table-specific and global scopes
+sql -c "CREATE OR REPLACE FUNCTION framework_audit_secret_overrides() RETURNS JSONB LANGUAGE plpgsql IMMUTABLE AS \$\$ BEGIN RETURN '{\"public.accounts\": {\"secret\": [\"legacy_pin\"], \"keep\": [\"api_key\"]}, \"*\": {\"secret\": [\"scope\"]}}'::JSONB; END; \$\$" >/dev/null
+expect "I: override: table-specific secret, keep and global secret" "t|f|t|f" "$(val "SELECT concat_ws('|', framework_audit_is_secret('public','accounts','legacy_pin'), framework_audit_is_secret('public','accounts','api_key'), framework_audit_is_secret('public','other','scope'), framework_audit_is_secret('public','other','legacy_pin'))")"
+expect "I: override applies to the audit copy (kept api_key stays, legacy_pin blanked)" "key-Z|[blanked]" "$(val "SELECT concat_ws('|', r->>'api_key', r->>'legacy_pin') FROM framework_audit_blank_row('public','accounts','{\"api_key\":\"key-Z\",\"legacy_pin\":\"1234\",\"password_hash\":\"h\"}'::jsonb,'row') r")"
+sql -f /dev/stdin <"$T/functions/framework_audit_secret_overrides.pgsql.template" >/dev/null
+expect "I: the shipped override returns to defaults" "{}" "$(val "SELECT framework_audit_secret_overrides()")"
 
 # ---------------------------------------------------------------- G. overhead
 MS="$(val "DO \$\$ DECLARE b TIMESTAMPTZ := clock_timestamp(); BEGIN FOR i IN 1..500 LOOP PERFORM framework_audit_append('u','user','r','GET /x','p','t','[{\"action\":\"retrieve\",\"table_name\":\"orders\",\"row_pks\":[{\"id\":1},{\"id\":2},{\"id\":3}]},{\"action\":\"update\",\"table_name\":\"orders\",\"row_pk\":{\"id\":1},\"changes\":{\"total\":[1,2]}}]'); END LOOP; CREATE TEMP TABLE perf AS SELECT round((extract(epoch FROM clock_timestamp() - b) * 1000 / 500)::numeric, 3) AS ms; END \$\$; SELECT ms FROM perf")"

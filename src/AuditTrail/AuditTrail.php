@@ -39,6 +39,11 @@ use function log_error;
  * cycles, tables without a primary key, ON DELETE SET NULL children, more than $maxRows rows. Use it instead of any
  * raw DELETE.
  *
+ * Secret columns (password hashes, tokens, API keys, OAuth tokens and client secrets, TOTP secrets: decided by
+ * `framework_audit_is_secret` in the database, default name patterns plus the platform's
+ * `framework_audit_secret_overrides`) are recorded as the text "[blanked]" in deleted rows and in update old/new pairs,
+ * never by value. restore() puts such a column back as NULL and lists it in {@see AuditRemoval::$blankedColumns}.
+ *
  * Reading audit records ({@see query()}) is allowed ONLY to the tenant's owner ({@see AuditOwnerVerifier}); every
  * other caller gets 403, and every read is itself recorded as a retrieve. There is no way to change or remove an
  * audit record through the framework.
@@ -226,7 +231,7 @@ final class AuditTrail
             $this->requestId(), $this->source(), self::platformCode(), $this->tenantColumn(),
         ]);
         $result = self::removal($rows, null);
-        return new AuditRemoval($removalGroup, $result->rows, $result->tables);
+        return new AuditRemoval($removalGroup, $result->rows, $result->tables, $result->blankedColumns, $result->skippedRows);
     }
 
     /**
@@ -427,10 +432,26 @@ final class AuditTrail
         if (is_string($tables)) {
             $tables = json_decode($tables, true);
         }
+        $blanked = $row['o_blanked'] ?? [];
+        if (is_string($blanked)) {
+            $blanked = json_decode($blanked, true);
+        }
+        $blankedColumns = [];
+        foreach (is_array($blanked) ? $blanked : [] as $table => $cols) {
+            if (is_array($cols) && $cols !== []) {
+                $blankedColumns[(string) $table] = array_values(array_map('strval', $cols));
+            }
+        }
+        $skipped = $row['o_skipped'] ?? [];
+        if (is_string($skipped)) {
+            $skipped = json_decode($skipped, true);
+        }
         return new AuditRemoval(
             $groupKey !== null ? (string) ($row[$groupKey] ?? '') : '',
             (int) ($row['o_rows'] ?? 0),
-            is_array($tables) ? array_map('intval', $tables) : []
+            is_array($tables) ? array_map('intval', $tables) : [],
+            $blankedColumns,
+            is_array($skipped) ? array_map('intval', $skipped) : []
         );
     }
 
