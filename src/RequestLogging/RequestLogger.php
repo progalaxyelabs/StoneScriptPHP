@@ -84,6 +84,9 @@ class RequestLogger
     /** For testing: receives the summarized failure line instead of log_error(). @internal */
     private static ?\Closure $failureSink = null;
 
+    /** The current request's id ({@see requestId()}), shared with the audit trail. */
+    private static ?string $requestId = null;
+
     // -------------------------------------------------------------------------
     // Public API
     // -------------------------------------------------------------------------
@@ -357,6 +360,22 @@ class RequestLogger
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
     }
 
+    /**
+     * The id of the current request, the same value for the request_logs row and every audit-trail record of this
+     * request: the edge-injected X-Request-Id when present (at most 128 printable characters), else a UUID generated
+     * once per request.
+     */
+    public static function requestId(): string
+    {
+        if (self::$requestId === null) {
+            $header = $_SERVER['HTTP_X_REQUEST_ID'] ?? null;
+            self::$requestId = (is_string($header) && preg_match('/^[\x21-\x7e]{1,128}$/', $header) === 1)
+                ? $header
+                : self::generateUuid();
+        }
+        return self::$requestId;
+    }
+
     // -------------------------------------------------------------------------
     // Test helpers
     // -------------------------------------------------------------------------
@@ -403,6 +422,7 @@ class RequestLogger
         self::$gatewayToken  = '';
         self::$writeAdapter  = null;
         self::$failureSink   = null;
+        self::$requestId     = null;
         PathScrubber::reset();
         self::$skipPaths     = self::DEFAULT_SKIP_PATHS;
         self::$connectTimeout = self::DEFAULT_CONNECT_TIMEOUT_S;
@@ -445,7 +465,7 @@ class RequestLogger
         $durationMs = round((microtime(true) - $startTime) * 1000, 2);
 
         // §9 — request_id: use edge-injected header if present, else generate
-        $requestId = $_SERVER['HTTP_X_REQUEST_ID'] ?? self::generateUuid();
+        $requestId = self::requestId();
 
         // §3 — status: http_response_code() returns false before any code is set
         $statusRaw = http_response_code();

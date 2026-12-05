@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.1.0]
+
+MINOR, additive. See `UPGRADING-16.1.md` and `docs/AUDIT-TRAIL.md`.
+
+### Added
+- Framework audit trail: one generic, append-only `framework_audit_records` table per database (main and every tenant
+  database), kept forever, monthly partitions created on demand in the schema `framework_audit_partitions`.
+  `create` / `retrieve` / `update` store keys and changed columns only; `delete` stores the entire row as JSON.
+  Scaffold it with `php stone generate audit-trail [--no-tenant]` (no migration needed).
+- `StoneScriptPHP\AuditTrail\AuditTrail`: `created()`, `updated()` (changed columns only), `retrieved()` (one record per
+  table per request), buffered and written in one gateway call after the response; `delete()` (THE way to delete: moves
+  the row and every row referencing it into the audit trail in one transaction, fail-closed on cycles, tables without a
+  primary key, `ON DELETE SET NULL` children and a row bound) and `restore()` (refuses on any conflict);
+  `query()` and the `GET {prefix}/records` endpoint (`AuditTrailRoutes::register()`), readable ONLY by the tenant's owner
+  (hardcoded; `AuditOwnerVerifier`, default `TenancyAuditOwnerVerifier`), every read itself audited.
+- SQL functions `framework_audit_append`, `framework_audit_delete`, `framework_audit_restore`, `framework_audit_query`,
+  `framework_audit_ensure_partition`, `framework_audit_pk_columns` and (main) `framework_audit_is_tenant_owner`.
+- `RequestLogger::requestId()`: one id per request, shared by the `request_logs` row and every audit record.
+- `php stone generate audit-trail --update` refreshes the framework-owned audit-trail function files (never the table,
+  never a file the project edited).
+
+### Changed
+- The `request_logs.request_id` taken from an `X-Request-Id` header is used only when it is 1..128 printable ASCII
+  characters; anything else gets a generated UUID (it was stored verbatim).
+
 ## [16.0.1]
 
 ### Fixed
