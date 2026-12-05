@@ -14,6 +14,8 @@
 -- referencing rows); a referencing foreign key is ON DELETE SET NULL / SET DEFAULT and has referencing rows (the intent
 -- is ambiguous); more than p_max_rows rows would be removed; a row changed underneath (rows are locked FOR UPDATE, each
 -- level before its children are read, so no new child can slip in unrecorded).
+-- Secret columns (framework_audit_is_secret: password hashes, tokens, secrets ...) are recorded as "[blanked]", never
+-- by value; restore puts them back as NULL.
 -- Primary keys are recorded canonically with TEXT values ({"id": "7"}), the same form the framework uses for create /
 -- update / retrieve records, so one record's history matches across actions.
 -- Error messages name tables and columns only, never values.
@@ -213,7 +215,7 @@ BEGIN
     )
     SELECT now(), 'delete', p_actor_id, p_actor_kind, p_reason, NULLIF(p_source_task, ''), NULLIF(p_request_id, ''),
            NULLIF(p_source, ''), NULLIF(p_platform_code, ''), NULLIF(p_tenant_id, ''),
-           n.nspname, c.relname, u.pk, u.rec, t.types, v_group, u.d
+           n.nspname, c.relname, framework_audit_blank_row(n.nspname, c.relname, u.pk, 'row'), framework_audit_blank_row(n.nspname, c.relname, u.rec, 'row'), t.types, v_group, u.d
     FROM unnest(r_rel, r_depth, r_pk, r_rec) WITH ORDINALITY AS u(rel, d, pk, rec, ord)
     JOIN pg_class c ON c.oid = u.rel
     JOIN pg_namespace n ON n.oid = c.relnamespace
