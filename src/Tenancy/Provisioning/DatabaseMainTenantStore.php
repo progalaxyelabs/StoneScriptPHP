@@ -16,10 +16,13 @@ final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestSt
     /** @var callable(string,array):array */
     private $fn;
 
-    /** @param callable(string,array):array|null $fn Database::fn-shaped caller (injectable for tests). */
+    /**
+     * @param callable(string,array):array|null $fn Database::fn-shaped caller (injectable for tests). The default always reaches the
+     *        MAIN database, also when the request is routed to a tenant database (MainDbScope; 16.0.1).
+     */
     public function __construct(?callable $fn = null)
     {
-        $this->fn = $fn ?? Database::fn(...);
+        $this->fn = $fn ?? (new MainDbScope())->caller();
     }
 
     public function getTenantStatus(string $tenantId): ?string
