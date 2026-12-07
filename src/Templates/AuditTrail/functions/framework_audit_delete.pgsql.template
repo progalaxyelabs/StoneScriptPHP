@@ -31,7 +31,9 @@ CREATE OR REPLACE FUNCTION framework_audit_delete(
     p_source        TEXT,
     p_platform_code TEXT,
     p_tenant_id     TEXT,
-    p_max_rows      INTEGER
+    p_max_rows      INTEGER,
+    p_removal_group UUID,
+    p_erase_after   TIMESTAMPTZ
 )
 RETURNS TABLE (o_removal_group UUID, o_rows INTEGER, o_tables JSONB)
 LANGUAGE plpgsql AS $$
@@ -40,7 +42,7 @@ DECLARE
     v_raw_max    INTEGER;
     v_root       REGCLASS;
     v_pkcols     TEXT[];
-    v_group      UUID := gen_random_uuid();
+    v_group      UUID := coalesce(p_removal_group, gen_random_uuid());
     q_rel        REGCLASS[] := '{}';
     q_depth      INTEGER[] := '{}';
     q_path       TEXT[] := '{}';
@@ -211,11 +213,11 @@ BEGIN
     PERFORM framework_audit_ensure_partition(now());
     INSERT INTO framework_audit_records (
         occurred_at, action, actor_id, actor_kind, reason, source_task, request_id, source, platform_code, tenant_id,
-        table_schema, table_name, row_pk, record, column_types, removal_group, removal_depth
+        table_schema, table_name, row_pk, record, column_types, removal_group, removal_depth, erase_after
     )
     SELECT now(), 'delete', p_actor_id, p_actor_kind, p_reason, NULLIF(p_source_task, ''), NULLIF(p_request_id, ''),
            NULLIF(p_source, ''), NULLIF(p_platform_code, ''), NULLIF(p_tenant_id, ''),
-           n.nspname, c.relname, framework_audit_blank_row(n.nspname, c.relname, u.pk, 'row'), framework_audit_blank_row(n.nspname, c.relname, u.rec, 'row'), t.types, v_group, u.d
+           n.nspname, c.relname, framework_audit_blank_row(n.nspname, c.relname, u.pk, 'row'), framework_audit_blank_row(n.nspname, c.relname, u.rec, 'row'), t.types, v_group, u.d, p_erase_after
     FROM unnest(r_rel, r_depth, r_pk, r_rec) WITH ORDINALITY AS u(rel, d, pk, rec, ord)
     JOIN pg_class c ON c.oid = u.rel
     JOIN pg_namespace n ON n.oid = c.relnamespace

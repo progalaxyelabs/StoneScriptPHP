@@ -11,7 +11,7 @@ use StoneScriptPHP\Database;
  * into the platform main database (tenancy_* functions). All calls go through Database::fn, i.e. the
  * gateway; nothing talks to PostgreSQL directly.
  */
-final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestStore
+final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestStore, DeprovisionMainStore
 {
     /** @var callable(string,array):array */
     private $fn;
@@ -53,6 +53,30 @@ final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestSt
             // The identity already has a membership here under another id: the ids must be the authority's.
             throw new \RuntimeException('Membership id does not match the one already stored for this identity and tenant');
         }
+    }
+
+    public function listMembershipIds(string $tenantId): array
+    {
+        $out = [];
+        foreach (($this->fn)('tenancy_list_membership_ids', [$tenantId]) as $row) {
+            $id = self::col($row, 'membership_id');
+            if (is_string($id) && $id !== '') {
+                $out[] = $id;
+            }
+        }
+        return $out;
+    }
+
+    public function listActiveMemberIdentities(string $tenantId): array
+    {
+        $out = [];
+        foreach (($this->fn)('tenancy_list_active_member_identities', [$tenantId]) as $row) {
+            $id = self::col($row, 'identity_id');
+            if (is_string($id) && $id !== '') {
+                $out[] = $id;
+            }
+        }
+        return $out;
     }
 
     public function listIdentityMemberships(string $identityId): array

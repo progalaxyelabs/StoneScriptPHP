@@ -205,7 +205,25 @@ final class AuditTrailTest extends TestCase
         $this->assertSame(['public.orders' => 1, 'public.order_items' => 2], $removal->tables);
         [$tenant, $fn, $args] = $this->calls[0];
         $this->assertSame([self::TENANT, 'framework_audit_delete'], [$tenant, $fn]);
-        $this->assertSame(['public.orders', '{"id":"7"}', self::OWNER, 'user', 'customer asked', 'T-9', 'req-test-1', 'GET /orders', null, self::TENANT, 50], $args);
+        $this->assertSame(['public.orders', '{"id":"7"}', self::OWNER, 'user', 'customer asked', 'T-9', 'req-test-1', 'GET /orders', null, self::TENANT, 50, null, null], $args);
+    }
+
+    public function test_delete_can_name_the_removal_group_and_the_erase_after_date(): void
+    {
+        $this->login(self::OWNER);
+        $this->route = self::TENANT;
+        $this->respond = static fn (): array => [['o_removal_group' => self::GROUP, 'o_rows' => 1, 'o_tables' => '{"public.orders": 1}']];
+        $this->trail()->delete('orders', ['id' => 7], 'customer asked', null, 50, self::GROUP, new \DateTimeImmutable('2027-12-07T10:00:00+00:00'));
+
+        $args = $this->calls[0][2];
+        $this->assertSame([50, self::GROUP, '2027-12-07T10:00:00+00:00'], array_slice($args, 10));
+    }
+
+    public function test_delete_refuses_a_removal_group_that_is_not_a_uuid(): void
+    {
+        $this->login(self::OWNER);
+        $this->expectException(AuditTrailException::class);
+        $this->trail()->delete('orders', ['id' => 7], 'why', null, 50, 'not-a-uuid');
     }
 
     public function test_delete_needs_a_reason_and_a_sane_bound(): void

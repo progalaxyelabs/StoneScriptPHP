@@ -10,7 +10,7 @@
  * - php stone tenant:seed <slug>
  * - php stone tenant:suspend <slug>
  * - php stone tenant:activate <slug>
- * - php stone tenant:delete <slug> [--drop-db]
+ * - php stone tenant:delete  (RETIRED in 16.2: refuses and changes nothing; use TenantDeprovisioningSequence)
  */
 
 require_once __DIR__ . '/generate-common.php';
@@ -24,6 +24,16 @@ use StoneScriptPHP\Tenancy\Tenant;
 // Parse subcommand
 $subCommand = $args[0] ?? 'help';
 $subArgs = array_slice($args, 1);
+
+// `tenant:delete` is RETIRED (16.2). It called TenantProvisioner::deleteTenant() / dropDatabase(), which no longer
+// exist, and a bare "delete" would skip the dump, the archive and the journal. Refuse BEFORE any database is touched.
+if ($subCommand === 'delete') {
+    fwrite(STDERR, Color::red("tenant:delete has been retired and does nothing.\n"));
+    fwrite(STDERR, "A tenant is taken out of service by StoneScriptPHP\\Tenancy\\Provisioning\\TenantDeprovisioningSequence:\n");
+    fwrite(STDERR, "tenant database dumped, test-restored and dropped through the gateway, every removed row archived with an\n");
+    fwrite(STDERR, "erase-after date, journaled and resumable. See docs/guides/TENANT-DEPROVISIONING.md. Nothing was changed.\n");
+    exit(2);
+}
 
 // Load database configuration
 $configFile = ROOT_PATH . 'config/database.php';
@@ -76,7 +86,6 @@ match ($subCommand) {
     'seed' => tenantSeed($provisioner, $subArgs),
     'suspend' => tenantSuspend($provisioner, $subArgs),
     'activate' => tenantActivate($provisioner, $subArgs),
-    'delete' => tenantDelete($provisioner, $subArgs),
     'help' => tenantHelp(),
     default => tenantHelp()
 };
@@ -338,57 +347,6 @@ function tenantActivate(TenantProvisioner $provisioner, array $args): void
 }
 
 /**
- * Delete tenant
- */
-function tenantDelete(TenantProvisioner $provisioner, array $args): void
-{
-    if (empty($args[0])) {
-        echo Color::red("Error: Missing tenant slug\n");
-        echo "Usage: php stone tenant:delete <slug> [--drop-db]\n";
-        exit(1);
-    }
-
-    $slug = $args[0];
-    $dropDb = in_array('--drop-db', $args);
-
-    echo Color::yellow("Warning: This will mark the tenant as deleted.\n");
-    if ($dropDb) {
-        echo Color::red("⚠ The --drop-db flag will PERMANENTLY DELETE the database!\n");
-    }
-
-    echo "Are you sure you want to delete tenant '{$slug}'? (yes/no): ";
-    $confirmation = trim(fgets(STDIN));
-
-    if (strtolower($confirmation) !== 'yes') {
-        echo "Operation cancelled.\n";
-        exit(0);
-    }
-
-    try {
-        $success = $provisioner->deleteTenant($slug);
-
-        if ($success) {
-            echo Color::green("✓ Tenant marked as deleted!\n");
-
-            if ($dropDb) {
-                $dbName = "tenant_" . str_replace('-', '', $slug);
-                echo Color::yellow("Dropping database: {$dbName}\n");
-
-                $provisioner->dropDatabase($dbName);
-                echo Color::green("✓ Database dropped successfully!\n");
-            }
-        } else {
-            echo Color::red("✗ Failed to delete tenant.\n");
-            exit(1);
-        }
-
-    } catch (Exception $e) {
-        echo Color::red("✗ Error: " . \StoneScriptPHP\Persistence\SafeDbContext::message($e) . "\n");
-        exit(1);
-    }
-}
-
-/**
  * Show help
  */
 function tenantHelp(): void
@@ -408,8 +366,8 @@ function tenantHelp(): void
     echo "    Suspend tenant (disable access)\n\n";
     echo "  " . Color::green("tenant:activate") . " <slug>\n";
     echo "    Activate tenant (enable access)\n\n";
-    echo "  " . Color::green("tenant:delete") . " <slug> [--drop-db]\n";
-    echo "    Delete tenant (optionally drop database with --drop-db)\n\n";
+    echo "  " . Color::green("tenant:delete") . " (retired)\n";
+    echo "    Removed in 16.2: use TenantDeprovisioningSequence (dump, archive, journal)\n\n";
     echo "Examples:\n";
     echo "  php stone tenant:create \"Acme Corp\" acme --email=admin@acme.com\n";
     echo "  php stone tenant:list\n";

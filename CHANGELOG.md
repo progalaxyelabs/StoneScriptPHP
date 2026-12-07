@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.2.0]
+
+MINOR. New tenant deprovisioning sequence and an erase-after date on the audit trail. Existing apps keep working;
+regenerate and migrate to use them (see `docs/guides/TENANT-DEPROVISIONING.md`).
+
+### Added
+- `TenantDeprovisioningSequence`: `TenantProvisioningSequence` run backwards. Journaled per (tenant, request), resumable,
+  idempotent; memberships, tenant data (hook `unseed_tenant`) and business rows (hook `archive_business_rows`) are
+  archived through the audit trail, and the tenant database is removed through the gateway database remove API
+  (gateway 4.15+) with a dump kept. Refuses a tenant with other active members.
+- Adapters `GatewayTenantDatabaseRemover`, `AuditTrailRowArchiver`, `DatabaseDeprovisionJournal`; `DatabaseMainTenantStore`
+  gained `listMembershipIds()` and `listActiveMemberIdentities()`.
+- `php stone generate tenancy` also writes `framework_deprovision_journal` and the `framework_deprovision_*` /
+  `tenancy_list_membership_ids` functions.
+- Audit trail: `framework_audit_records.erase_after`, `AuditTrail::delete()` takes `$removalGroup` and `$eraseAfter`, new
+  SQL function `framework_audit_erase_expired`, and a forward-only idempotent migration written by
+  `php stone generate audit-trail` (it replaces the 11-argument `framework_audit_delete`).
+
+### Changed
+- `php stone tenant:delete` is retired: it called methods that no longer exist; it now refuses with exit 2 and changes nothing.
+
 ## [16.1.2]
 
 PATCH. Repository layout, docs and test-suite only. No behaviour change and nothing to do in an app.
