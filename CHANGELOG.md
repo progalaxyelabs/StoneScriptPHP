@@ -9,8 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [16.2.0]
 
-MINOR. New tenant deprovisioning sequence and an erase-after date on the audit trail. Existing apps keep working;
-regenerate and migrate to use them (see `docs/guides/TENANT-DEPROVISIONING.md`).
+MINOR. New tenant deprovisioning sequence and an erase-after date on the audit trail (see
+`docs/guides/TENANT-DEPROVISIONING.md`).
+
+UPGRADE ORDER for an app that calls `AuditTrail::delete()`: `AuditTrail::delete()` now always passes 13 arguments, so
+run `php stone generate audit-trail --update`, deploy the functions (the gateway replaces the 11-argument
+`framework_audit_delete` with the 13-argument one) and run the migration on the main database AND on every tenant
+database that holds an audit table, BEFORE or together with the new package. An app that never calls
+`AuditTrail::delete()` is unaffected. Rolling the package back after the functions were deployed breaks deletes.
 
 ### Added
 - `TenantDeprovisioningSequence`: `TenantProvisioningSequence` run backwards. Journaled per (tenant, request), resumable,
@@ -26,6 +32,10 @@ regenerate and migrate to use them (see `docs/guides/TENANT-DEPROVISIONING.md`).
   `php stone generate audit-trail` (it replaces the 11-argument `framework_audit_delete`).
 
 ### Changed
+- `TenantProvisioningSequence` refuses a tenant that is `deprovisioning` / `deprovisioned` (a replayed signup request can
+  no longer bring a removed tenant back).
+- `TenantDatabaseRemover::remove()` takes the tenant row's recorded database name; a name that is not the derived one
+  stops the removal, and only the gateway's own `not_found` counts as "already removed".
 - `php stone tenant:delete` is retired: it called methods that no longer exist; it now refuses with exit 2 and changes nothing.
 
 ## [16.1.2]

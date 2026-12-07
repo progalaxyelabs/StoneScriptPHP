@@ -231,7 +231,7 @@ if ($builtin) {
 
 // 2. Main-database functions
 echo "\nMain database functions\n";
-$mainFns = ['platform_get', 'platform_upsert', 'tenancy_get_tenant_status', 'tenancy_upsert_tenant', 'tenancy_set_tenant_status', 'tenancy_create_membership', 'tenancy_get_identity_memberships', 'tenancy_find_membership', 'tenancy_set_membership_status', 'tenancy_list_tenants', 'tenancy_mirror_membership_status', 'tenancy_mirror_drift', 'tenancy_list_active_member_identities', 'tenancy_list_membership_ids', 'framework_deprovision_record', 'framework_deprovision_steps', 'framework_deprovision_requests'];
+$mainFns = ['platform_get', 'platform_upsert', 'tenancy_get_tenant_status', 'tenancy_upsert_tenant', 'tenancy_set_tenant_status', 'tenancy_create_membership', 'tenancy_get_identity_memberships', 'tenancy_find_membership', 'tenancy_set_membership_status', 'tenancy_list_tenants', 'tenancy_mirror_membership_status', 'tenancy_mirror_drift', 'tenancy_list_active_member_identities', 'tenancy_list_membership_ids', 'framework_deprovision_record', 'framework_deprovision_steps', 'framework_deprovision_requests', 'framework_deprovision_claim', 'tenancy_get_tenant_db_name'];
 if ($builtin) {
     $mainFns = array_merge($mainFns, ['tenancy_find_request', 'tenancy_save_request']);
 }

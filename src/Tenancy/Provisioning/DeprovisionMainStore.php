@@ -12,4 +12,7 @@ interface DeprovisionMainStore
 
     /** @return list<string> identity ids of the ACTIVE members of the tenant (the sole-owner check) */
     public function listActiveMemberIdentities(string $tenantId): array;
+
+    /** @return string|null the `tenant_db_name` recorded on the tenant row (null = none recorded) */
+    public function getTenantDatabaseName(string $tenantId): ?string;
 }

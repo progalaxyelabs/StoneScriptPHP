@@ -27,6 +27,9 @@ namespace StoneScriptPHP\Tenancy\Provisioning;
  * sequence and throws a {@see DeprovisioningException} naming it; repeating the SAME request resumes at that step, and
  * a request on a tenant that is already deprovisioned returns the original outcome without doing anything.
  *
+ * Build one sequence (and one {@see AuditTrailRowArchiver}) PER REQUEST: the archiver stamps its request's removal group
+ * and erase-after on every row, so a shared instance would file a later request's rows under an earlier one.
+ *
  * Hooks (both optional, `callable(DeprovisionRequest, RowArchiver): ?array`, may return `['rows' => int]`) MUST be
  * idempotent: a resumed request that did not finish the hook's step runs it again.
  */
@@ -47,12 +50,13 @@ final class TenantDeprovisioningSequence
         private readonly DeprovisionJournal $journal,
         private readonly ?DeprovisionAuthority $authority = null,
         private readonly array $hooks = [],
+        private readonly int $minRetentionDays = 30,
     ) {
     }
 
     public function deprovision(DeprovisionRequest $request): DeprovisionResult
     {
-        $why = $request->violation();
+        $why = $request->violation($this->minRetentionDays);
         if ($why !== null) {
             throw new DeprovisioningException(DeprovisioningException::STEP_VALIDATE, $why);
         }
@@ -72,6 +76,11 @@ final class TenantDeprovisioningSequence
             return new DeprovisionResult($tenantId, $request->requestId, true, [], null, 0);
         }
         $this->assertSoleOwner($request);
+
+        // Atomic claim: of two callers with different request ids only one starts (the check above is not atomic).
+        if ($this->journal->claim($tenantId, $request->requestId) !== $request->requestId) {
+            throw new DeprovisioningException(DeprovisioningException::STEP_VALIDATE, 'Another removal of this tenant is in progress', DeprovisioningException::REASON_CONFLICT);
+        }
 
         $steps = [];
         $rows = 0;
@@ -97,7 +106,7 @@ final class TenantDeprovisioningSequence
         $steps[] = $this->hookStep($request, DeprovisioningException::STEP_TENANT_DATA, self::HOOK_UNSEED);
 
         $steps[] = $this->step($request, DeprovisioningException::STEP_DATABASE, function () use ($request): array {
-            $id = $this->databases->remove($request->tenantId, $request->actorId, $request->reason);
+            $id = $this->databases->remove($request->tenantId, $request->actorId, $request->reason, $this->mainRows->getTenantDatabaseName($request->tenantId));
             return [DeprovisionJournal::STATUS_DONE, ['removal_id' => $id]];
         });
 

@@ -19,7 +19,7 @@ final class DeprovisioningException extends \RuntimeException
     public const REASON_CONFLICT = 'request_conflict';
 
     /** The tenant still has other active members: only the asking identity's own membership may be removed. */
-    public const REASON_SHARED = 'shared_tenant';
+    public const REASON_SHARED = 'shared_shop';
 
     public function __construct(public readonly string $step, string $message, public readonly ?string $reasonCode = null, ?\Throwable $previous = null)
     {

@@ -40,6 +40,17 @@ final class DatabaseDeprovisionJournal implements DeprovisionJournal
         ($this->fn)('framework_deprovision_record', [$tenantId, $requestId, $step, $status, json_encode($detail, JSON_THROW_ON_ERROR)]);
     }
 
+    public function claim(string $tenantId, string $requestId): string
+    {
+        foreach (($this->fn)('framework_deprovision_claim', [$tenantId, $requestId]) as $row) {
+            $holder = $row['o_holder'] ?? $row['holder'] ?? null;
+            if (is_string($holder) && $holder !== '') {
+                return $holder;
+            }
+        }
+        throw new \RuntimeException('framework_deprovision_claim returned no holder');
+    }
+
     public function requests(string $tenantId): array
     {
         $out = [];

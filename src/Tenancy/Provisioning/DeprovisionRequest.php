@@ -26,9 +26,17 @@ final class DeprovisionRequest
     ) {
     }
 
-    /** @return string|null why the request is not usable, or null when it is */
-    public function violation(): ?string
+    /**
+     * @param int $minRetentionDays the erase-after date must be at least this many days from `$now`: an erase-after in
+     *        the past (or a mis-parsed epoch date) would make the next erase sweep destroy the only copy at once
+     * @return string|null why the request is not usable, or null when it is
+     */
+    public function violation(int $minRetentionDays = 1, ?\DateTimeImmutable $now = null): ?string
     {
+        $now ??= new \DateTimeImmutable();
+        if ($this->eraseAfter < $now->modify('+' . max(1, $minRetentionDays) . ' days')) {
+            return 'erase-after must be at least ' . max(1, $minRetentionDays) . ' day(s) in the future';
+        }
         $uuid = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
         if (preg_match($uuid, $this->tenantId) !== 1) {
             return 'tenant id must be a UUID';

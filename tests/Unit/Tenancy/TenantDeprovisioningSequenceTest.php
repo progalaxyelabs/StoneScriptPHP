@@ -35,6 +35,8 @@ final class TenantDeprovisioningSequenceTest extends TestCase
     private InMemoryDeprovisionJournal $journal;
     private ?string $failAt = null;
     private string $tenantStatus = 'provisioned';
+    private ?string $storedDb = 'acme_tenant_22222222_2222_4222_8222_222222222222';
+    private ?string $removerSawDb = 'unset';
     /** @var list<string> */
     private array $memberships = ['m-1', 'm-2'];
     /** @var list<string> */
@@ -75,6 +77,7 @@ final class TenantDeprovisioningSequenceTest extends TestCase
             public function listIdentityMemberships(string $identityId): array { return []; }
             public function listMembershipIds(string $tenantId): array { return $this->t->mainCall('listMembershipIds', [$tenantId]); }
             public function listActiveMemberIdentities(string $tenantId): array { return $this->t->mainCall('listActiveMemberIdentities', [$tenantId]); }
+            public function getTenantDatabaseName(string $tenantId): ?string { return $this->t->mainCall('getTenantDatabaseName', [$tenantId]); }
         };
     }
 
@@ -93,6 +96,8 @@ final class TenantDeprovisioningSequenceTest extends TestCase
                 return $this->memberships;
             case 'listActiveMemberIdentities':
                 return $this->activeIdentities;
+            case 'getTenantDatabaseName':
+                return $this->storedDb;
         }
         throw new \LogicException($name);
     }
@@ -122,13 +127,14 @@ final class TenantDeprovisioningSequenceTest extends TestCase
         $t = $this;
         return new class($t) implements TenantDatabaseRemover {
             public function __construct(private TenantDeprovisioningSequenceTest $t) {}
-            public function remove(string $platformTenantId, string $actorId, string $reason): ?string { return $this->t->removeCall($platformTenantId); }
+            public function remove(string $platformTenantId, string $actorId, string $reason, ?string $storedDatabaseName = null): ?string { return $this->t->removeCall($platformTenantId, $storedDatabaseName); }
         };
     }
 
     /** @internal */
-    public function removeCall(string $tenantId): ?string
+    public function removeCall(string $tenantId, ?string $storedDb = null): ?string
     {
+        $this->removerSawDb = $storedDb;
         $this->maybeFail('database');
         $this->log[] = 'database.remove';
         return 'removal-1';
@@ -159,7 +165,7 @@ final class TenantDeprovisioningSequenceTest extends TestCase
 
     private function request(string $id = self::REQ, ?string $identity = self::IDENTITY): DeprovisionRequest
     {
-        return new DeprovisionRequest(self::TENANT, $id, self::IDENTITY, 'user asked to delete', new \DateTimeImmutable('2027-12-07T00:00:00+00:00'), 'T-10810', $identity);
+        return new DeprovisionRequest(self::TENANT, $id, self::IDENTITY, 'user asked to delete', new \DateTimeImmutable('+1 year'), 'T-10810', $identity);
     }
 
     private function hooks(): array
@@ -352,6 +358,45 @@ final class TenantDeprovisioningSequenceTest extends TestCase
         }
         $this->assertStringNotContainsString('someone@example.test', json_encode($this->journal->all()));
     }
+
+    public function test_an_erase_after_in_the_past_or_too_near_is_refused_before_anything_changes(): void
+    {
+        foreach (['-1 day', 'now', '+2 days', '@0'] as $when) {
+            $request = new DeprovisionRequest(self::TENANT, self::REQ, self::IDENTITY, 'why', new \DateTimeImmutable($when));
+            try {
+                $this->sequence()->deprovision($request);
+                $this->fail("erase-after $when must be refused");
+            } catch (DeprovisioningException $e) {
+                $this->assertSame(DeprovisioningException::STEP_VALIDATE, $e->step);
+                $this->assertStringContainsString('erase-after', $e->getMessage());
+            }
+        }
+        $this->assertSame([], $this->log);
+        $this->assertSame([], $this->journal->requests(self::TENANT));
+    }
+
+    public function test_a_rival_request_that_wins_the_atomic_claim_stops_this_one_with_a_conflict(): void
+    {
+        $this->journal->rivals[self::TENANT] = self::REQ2;
+        try {
+            $this->sequence()->deprovision($this->request(self::REQ));
+            $this->fail('a request that lost the claim must not run');
+        } catch (DeprovisioningException $e) {
+            $this->assertSame(DeprovisioningException::REASON_CONFLICT, $e->reasonCode);
+        }
+        $this->assertSame([], $this->log, 'nothing ran');
+    }
+
+    public function test_the_stored_database_name_is_handed_to_the_remover(): void
+    {
+        $this->sequence()->deprovision($this->request());
+        $this->assertSame('acme_tenant_22222222_2222_4222_8222_222222222222', $this->removerSawDb);
+    }
+
+    public function test_the_shared_refusal_code_is_the_one_the_spec_names(): void
+    {
+        $this->assertSame('shared_shop', DeprovisioningException::REASON_SHARED);
+    }
 }
 
 /** In-memory journal with the real contract. */
@@ -378,6 +423,24 @@ final class InMemoryDeprovisionJournal implements DeprovisionJournal
             $this->order[] = $key;
         }
         $this->rows[$key][$step] = ['status' => $status, 'detail' => $detail];
+    }
+
+    /** @var array<string,string> tenant => request id that a rival process already holds (test hook) */
+    public array $rivals = [];
+
+    public function claim(string $tenantId, string $requestId): string
+    {
+        if (isset($this->rivals[$tenantId]) && $this->rivals[$tenantId] !== $requestId) {
+            return $this->rivals[$tenantId];
+        }
+        foreach ($this->requests($tenantId) as $other) {
+            $finished = in_array($this->rows["$tenantId|$other"]['status_deprovisioned']['status'] ?? null, ['done', 'skipped'], true);
+            if ($other !== $requestId && !$finished) {
+                return $other;
+            }
+        }
+        $this->record($tenantId, $requestId, 'claim', 'done');
+        return $requestId;
     }
 
     public function requests(string $tenantId): array

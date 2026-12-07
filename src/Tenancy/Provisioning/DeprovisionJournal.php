@@ -21,6 +21,13 @@ interface DeprovisionJournal
     /** @param array<string,mixed> $detail ids and counts only */
     public function record(string $tenantId, string $requestId, string $step, string $status, array $detail = []): void;
 
+    /**
+     * ATOMICALLY claim the tenant for this request (a lock on the tenant inside the database, so two callers with
+     * different request ids cannot both start). Returns the id of the request that holds the claim: this one, or an
+     * earlier request that has not finished. Claiming again with the holder's id returns it again.
+     */
+    public function claim(string $tenantId, string $requestId): string;
+
     /** @return list<string> the ids of every request journaled for the tenant (oldest first) */
     public function requests(string $tenantId): array;
 }

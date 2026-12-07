@@ -181,6 +181,15 @@ sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ2', 'status
 expect "E: requests of a tenant, oldest first" "$RQ1,$RQ2" "$(val main_fresh "SELECT string_agg(o_request_id::text, ',') FROM framework_deprovision_requests('$TN')")"
 expect_error "E: an unknown status is refused" main_fresh "SELECT framework_deprovision_record('$TN', '$RQ1', 's', 'maybe', '{}')" "invalid_deprovision_status"
 expect "E: steps of another request are not mixed in" "1" "$(val main_fresh "SELECT count(*) FROM framework_deprovision_steps('$TN', '$RQ2')")"
+for f in framework_deprovision_claim tenancy_get_tenant_db_name; do load main_fresh "$MF/$f.pgsql.template"; done
+RQ3='66666666-6666-4666-8666-666666666666'
+expect "E: claim - an unfinished earlier request holds the tenant" "$RQ1" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'status_deprovisioned', 'done', '{}'); SELECT framework_deprovision_record('$TN', '$RQ2', 'status_deprovisioned', 'done', '{}')" >/dev/null
+expect "E: claim - once earlier requests have finished, a new one takes the claim" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+expect "E: claim - claiming again with the holder's id returns it again" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+expect "E: claim - now another id loses to the holder" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '77777777-7777-4777-8777-777777777777')")"
+expect "E: the recorded tenant_db_name is readable" "acme_tenant_x" "$(val main_fresh "SELECT o_tenant_db_name FROM tenancy_get_tenant_db_name('$TN')")"
+expect "E: an unknown tenant has no row" "0" "$(val main_fresh "SELECT count(*) FROM tenancy_get_tenant_db_name('99999999-9999-4999-8999-999999999999')")"
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL TENANCY SQL CHECKS PASSED"; exit 0; fi

@@ -37,7 +37,7 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
         $this->transport = $transport ?? $this->curl(...);
     }
 
-    public function remove(string $platformTenantId, string $actorId, string $reason): ?string
+    public function remove(string $platformTenantId, string $actorId, string $reason, ?string $storedDatabaseName = null): ?string
     {
         $step = DeprovisioningException::STEP_DATABASE;
         if ($this->adminToken === '') {
@@ -47,12 +47,17 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
         if ($why !== null) {
             throw new DeprovisioningException($step, 'Tenant id is not safe to map to a database name: ' . $why);
         }
+        $database = TenantIdRule::databaseName($this->platformSlug, $this->tenantSchema, $platformTenantId);
+        if ($storedDatabaseName !== null && $storedDatabaseName !== '' && $storedDatabaseName !== $database) {
+            // a legacy / hand-made name: removing "the derived name" would miss the real database and report success
+            throw new DeprovisioningException($step, 'The tenant row records a database name that does not match this platform\'s naming; refusing to guess');
+        }
 
         $payload = json_encode([
             'actor' => $actorId,
             'reason' => $reason,
             'platform' => $this->platformSlug,
-            'database' => TenantIdRule::databaseName($this->platformSlug, $this->tenantSchema, $platformTenantId),
+            'database' => $database,
             'allow_main' => false,
         ], JSON_THROW_ON_ERROR);
         [$status, $body] = ($this->transport)('/admin/database/remove', $payload, $this->adminToken);
@@ -64,8 +69,10 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
         $data = is_array($decoded['data'] ?? null) ? $decoded['data'] : $decoded;
         $code = is_string($decoded['error'] ?? null) && preg_match('/^[a-z][a-z0-9_]*$/', $decoded['error']) === 1 ? $decoded['error'] : null;
 
-        if ($status === 404) {
-            return null; // neither in PostgreSQL nor in the registry: already removed, nothing to dump
+        if ($status === 404 && $code === 'not_found') {
+            // the GATEWAY says this database is neither in PostgreSQL nor in its registry: already removed. A bare 404
+            // (wrong URL, a proxy, a route the gateway does not have) is NOT believed: it fails below.
+            return null;
         }
         if ($status < 200 || $status >= 300) {
             throw new DeprovisioningException($step, "Gateway refused to remove the tenant database (HTTP $status" . ($code !== null ? " $code" : '') . ')');
@@ -75,7 +82,7 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
     }
 
     /** @return array{0:int,1:string|false,2:string} */
-    private function curl(string $path, string $payload, string $bearer): array
+    private function curl(string $path, string $payload, #[\SensitiveParameter] string $bearer): array
     {
         $ch = curl_init(rtrim($this->gatewayUrl, '/') . $path);
         curl_setopt_array($ch, [

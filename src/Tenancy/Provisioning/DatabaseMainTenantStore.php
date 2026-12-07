@@ -55,6 +55,15 @@ final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestSt
         }
     }
 
+    public function getTenantDatabaseName(string $tenantId): ?string
+    {
+        foreach (($this->fn)('tenancy_get_tenant_db_name', [$tenantId]) as $row) {
+            $name = self::col($row, 'tenant_db_name');
+            return is_string($name) && $name !== '' ? $name : null;
+        }
+        return null;
+    }
+
     public function listMembershipIds(string $tenantId): array
     {
         $out = [];

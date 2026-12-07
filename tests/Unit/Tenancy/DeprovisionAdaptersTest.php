@@ -53,10 +53,44 @@ final class DeprovisionAdaptersTest extends TestCase
         ], json_decode($payload, true));
     }
 
-    public function test_remover_reads_a_wrapped_removal_id_and_treats_404_as_already_gone(): void
+    public function test_remover_reads_a_wrapped_removal_id_and_believes_only_the_gateways_own_not_found(): void
     {
         $this->assertSame('rm-2', $this->remover([200, json_encode(['data' => ['removal_id' => 'rm-2']]), ''])->remove(self::TENANT, self::ACTOR, 'why'));
         $this->assertNull($this->remover([404, json_encode(['error' => 'not_found']), ''])->remove(self::TENANT, self::ACTOR, 'why'));
+    }
+
+    public function test_a_bare_404_from_a_wrong_url_or_proxy_is_not_believed(): void
+    {
+        foreach ([[404, ''], [404, '<html>nginx</html>'], [404, json_encode(['error' => 'route_not_found'])]] as $response) {
+            try {
+                $this->remover([$response[0], $response[1], ''])->remove(self::TENANT, self::ACTOR, 'why');
+                $this->fail('a 404 that is not the gateway\'s not_found must fail');
+            } catch (DeprovisioningException $e) {
+                $this->assertSame(DeprovisioningException::STEP_DATABASE, $e->step);
+            }
+        }
+    }
+
+    public function test_a_stored_database_name_that_is_not_the_derived_one_is_refused_without_calling_the_gateway(): void
+    {
+        try {
+            $this->remover([200, '{}', ''])->remove(self::TENANT, self::ACTOR, 'why', 'legacy_shop_db');
+            $this->fail('a legacy name must stop the sequence');
+        } catch (DeprovisioningException $e) {
+            $this->assertSame(DeprovisioningException::STEP_DATABASE, $e->step);
+        }
+        $this->assertSame([], $this->calls);
+        $this->assertSame('rm-3', $this->remover([200, json_encode(['removal_id' => 'rm-3']), ''])->remove(self::TENANT, self::ACTOR, 'why', 'acme_tenant_22222222_2222_4222_8222_222222222222'));
+    }
+
+    public function test_journal_claim_returns_the_holder_and_main_store_reads_the_database_name(): void
+    {
+        $journal = new DatabaseDeprovisionJournal(static fn (string $fn, array $a): array => $fn === 'framework_deprovision_claim' ? [['o_holder' => self::REQ]] : []);
+        $this->assertSame(self::REQ, $journal->claim(self::TENANT, self::ACTOR));
+
+        $store = new DatabaseMainTenantStore(static fn (string $fn, array $a): array => $fn === 'tenancy_get_tenant_db_name' ? [['o_tenant_db_name' => 'acme_tenant_x']] : []);
+        $this->assertSame('acme_tenant_x', $store->getTenantDatabaseName(self::TENANT));
+        $this->assertNull((new DatabaseMainTenantStore(static fn (): array => []))->getTenantDatabaseName(self::TENANT));
     }
 
     public function test_remover_never_calls_the_gateway_for_an_unsafe_id_or_without_a_token(): void
