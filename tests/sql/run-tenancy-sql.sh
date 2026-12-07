@@ -165,6 +165,32 @@ expect "D: the tenant FK exists (not validated)" "f" "$(val main_legacy "SELECT 
 expect "D: business columns are untouched" "address" "$(val main_legacy "SELECT column_name FROM information_schema.columns WHERE table_name='tenants' AND column_name='address'")"
 expect "D: the membership list works on the old tables" "1" "$(val main_legacy "SELECT count(*) FROM tenancy_get_identity_memberships('11111111-1111-4111-8111-111111111111')")"
 
+# ---------------------------------------------------------------- E. 16.2 deprovision journal + membership ids (fresh main db)
+for f in tenancy_list_membership_ids framework_deprovision_record framework_deprovision_steps framework_deprovision_requests; do load main_fresh "$MF/$f.pgsql.template"; done
+load main_fresh "$T/main/tables/framework_deprovision_journal.pgsql.template"
+load main_fresh "$T/main/tables/framework_deprovision_journal.pgsql.template"
+RQ1='44444444-4444-4444-8444-444444444444'; RQ2='55555555-5555-4555-8555-555555555555'
+expect "E: membership ids of the tenant (any status)" "t" "$(val main_fresh "SELECT count(*) = (SELECT count(*) FROM tenant_memberships WHERE tenant_id = '$TN') AND count(*) > 0 FROM tenancy_list_membership_ids('$TN')")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'database_removed', 'failed', '{\"error\":\"X\"}')" >/dev/null
+expect "E: a failed step is journaled" "failed" "$(val main_fresh "SELECT o_status FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'database_removed', 'done', '{\"removal_id\":\"r1\"}')" >/dev/null
+expect "E: the retry moves it to done and keeps its detail" "done|r1" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'database_removed', 'failed', '{}')" >/dev/null
+expect "E: a late duplicate failure never undoes a done step" "done|r1" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ2', 'status_deprovisioning', 'done', '{}')" >/dev/null
+expect "E: requests of a tenant, oldest first" "$RQ1,$RQ2" "$(val main_fresh "SELECT string_agg(o_request_id::text, ',') FROM framework_deprovision_requests('$TN')")"
+expect_error "E: an unknown status is refused" main_fresh "SELECT framework_deprovision_record('$TN', '$RQ1', 's', 'maybe', '{}')" "invalid_deprovision_status"
+expect "E: steps of another request are not mixed in" "1" "$(val main_fresh "SELECT count(*) FROM framework_deprovision_steps('$TN', '$RQ2')")"
+for f in framework_deprovision_claim tenancy_get_tenant_db_name; do load main_fresh "$MF/$f.pgsql.template"; done
+RQ3='66666666-6666-4666-8666-666666666666'
+expect "E: claim - an unfinished earlier request holds the tenant" "$RQ1" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'status_deprovisioned', 'done', '{}'); SELECT framework_deprovision_record('$TN', '$RQ2', 'status_deprovisioned', 'done', '{}')" >/dev/null
+expect "E: claim - once earlier requests have finished, a new one takes the claim" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+expect "E: claim - claiming again with the holder's id returns it again" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '$RQ3')")"
+expect "E: claim - now another id loses to the holder" "$RQ3" "$(val main_fresh "SELECT o_holder FROM framework_deprovision_claim('$TN', '77777777-7777-4777-8777-777777777777')")"
+expect "E: the recorded tenant_db_name is readable" "acme_tenant_x" "$(val main_fresh "SELECT o_tenant_db_name FROM tenancy_get_tenant_db_name('$TN')")"
+expect "E: an unknown tenant has no row" "0" "$(val main_fresh "SELECT count(*) FROM tenancy_get_tenant_db_name('99999999-9999-4999-8999-999999999999')")"
+
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL TENANCY SQL CHECKS PASSED"; exit 0; fi
 echo "$FAILS CHECK(S) FAILED"; exit 1
