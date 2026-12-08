@@ -10,6 +10,9 @@
 --   update    who / when / why, the primary key and ONLY the changed columns: changes = {"col": [old, new]}.
 --   delete    who / when / why, the primary key and the ENTIRE row (record), children grouped by removal_group.
 --   restore   a row put back from a removal_group (written by framework_audit_restore).
+-- erase_after (16.2+): the date a removed row (action 'delete') may be DESTROYED, set by the removal that archived it
+--   (the law, not the framework, decides how long; a NULL keeps the row forever, as before). Only
+--   framework_audit_erase_expired() ever deletes audit rows, and only rows whose erase_after has passed.
 -- Common to all: request_id, source (API route / CLI / gateway op), platform_code and tenant_id.
 --
 -- Monthly RANGE partitions on occurred_at keep writes and "by record" / "by actor + time" lookups fast for years.
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS framework_audit_records (
     column_types    JSONB,
     removal_group   UUID,
     removal_depth   INTEGER,
+    erase_after     TIMESTAMPTZ,
     PRIMARY KEY (id, occurred_at)
 ) PARTITION BY RANGE (occurred_at);
 
@@ -49,4 +53,5 @@ CREATE INDEX IF NOT EXISTS idx_framework_audit_records_actor   ON framework_audi
 CREATE INDEX IF NOT EXISTS idx_framework_audit_records_time    ON framework_audit_records (occurred_at, action);
 CREATE INDEX IF NOT EXISTS idx_framework_audit_records_request ON framework_audit_records (request_id);
 CREATE INDEX IF NOT EXISTS idx_framework_audit_records_group   ON framework_audit_records (removal_group) WHERE removal_group IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_framework_audit_records_reads   ON framework_audit_records USING GIN (row_pks jsonb_path_ops) WHERE row_pks IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_framework_audit_records_erase   ON framework_audit_records (erase_after) WHERE erase_after IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_framework_audit_records_reads  ON framework_audit_records USING GIN (row_pks jsonb_path_ops) WHERE row_pks IS NOT NULL;

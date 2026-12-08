@@ -15,7 +15,7 @@ use StoneScriptPHP\Tests\Unit\CliProjectHarness;
 final class GenerateAuditTrailCommandTest extends TestCase
 {
     private const TEMPLATES = __DIR__ . '/../../../src/Templates/AuditTrail';
-    private const FUNCTIONS = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query'];
+    private const FUNCTIONS = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
 
     private CliProjectHarness $project;
 
@@ -44,8 +44,25 @@ final class GenerateAuditTrailCommandTest extends TestCase
         }
         $this->assertFileExists($this->project->dir . '/src/postgresql/main/postgresql/functions/framework_audit_is_tenant_owner.pgsql');
         $this->assertFileDoesNotExist($this->project->dir . '/src/postgresql/tenant/postgresql/functions/framework_audit_is_tenant_owner.pgsql', 'the owner check reads the main database');
-        $this->assertSame([], glob($this->project->dir . '/src/postgresql/*/postgresql/migrations/*') ?: [], 'no migration is needed');
+        foreach (['main', 'tenant'] as $scope) {
+            $migrations = glob($this->project->dir . "/src/postgresql/$scope/postgresql/migrations/*_framework_audit_erase_after.pgsql") ?: [];
+            $this->assertCount(1, $migrations, "$scope: the one forward-only erase_after migration");
+            $this->assertFileEquals(self::TEMPLATES . '/migrations/framework_audit_erase_after.pgsql.template', $migrations[0]);
+        }
         $this->assertStringContainsString('gateway:migrate-tenant', $out);
+
+        // a second run (and --update) never writes a second migration
+        $this->project->stone(['generate', 'audit-trail', '--update']);
+        $this->assertCount(1, glob($this->project->dir . '/src/postgresql/main/postgresql/migrations/*_framework_audit_erase_after.pgsql') ?: []);
+    }
+
+    public function test_the_erase_after_migration_is_forward_only_and_idempotent(): void
+    {
+        $sql = (string) file_get_contents(self::TEMPLATES . '/migrations/framework_audit_erase_after.pgsql.template');
+        $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS erase_after', $sql);
+        $this->assertStringContainsString('CREATE INDEX IF NOT EXISTS', $sql);
+        $this->assertDoesNotMatchRegularExpression('/\b(DROP\s+(TABLE|SCHEMA|DATABASE|COLUMN)|TRUNCATE|ALTER\s+COLUMN|DELETE\s+FROM|UPDATE\s)/i', $sql);
+        $this->assertStringContainsString('DROP FUNCTION IF EXISTS framework_audit_delete(', $sql, 'only the superseded 11-argument function is dropped');
     }
 
     public function test_main_only_without_a_tenant_schema_or_with_no_tenant(): void
@@ -128,7 +145,7 @@ final class GenerateAuditTrailCommandTest extends TestCase
     public function test_templates_have_no_destructive_ddl_and_only_plpgsql_functions(): void
     {
         $files = glob(self::TEMPLATES . '/{tables,functions,main/functions}/*.template', GLOB_BRACE) ?: [];
-        $this->assertCount(12, $files);
+        $this->assertCount(13, $files);
         foreach ($files as $file) {
             $sql = (string) preg_replace('~--[^\n]*~', '', (string) file_get_contents($file));
             $this->assertDoesNotMatchRegularExpression('/\b(DROP\s+(TABLE|SCHEMA|DATABASE|COLUMN)|TRUNCATE|ALTER\s+COLUMN|DETACH\s+PARTITION)\b/i', $sql, basename($file));

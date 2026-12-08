@@ -69,12 +69,19 @@ final class TenantProvisioningSequence
         $reservation = $this->authority->reserveTenant($request->tenantName, $request->idempotencyKey, $request->identityId, $request->userToken, $request->slug);
         $tenantId = $reservation->platformTenantId;
 
+        // A replay of an old signup request must never bring a removed tenant back (16.2): its database is gone, its
+        // rows are archived, and re-creating them would orphan a database under a deleted shop. Nothing is marked.
+        $current = $this->main->getTenantStatus($tenantId);
+        if ($current === MainTenantStore::STATUS_DEPROVISIONING || $current === MainTenantStore::STATUS_DEPROVISIONED) {
+            throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'This tenant has been removed and cannot be provisioned again');
+        }
+
         $step = ProvisioningException::STEP_RESERVE;
         $mainRowWritten = false;
         $authProvisioned = false;
 
         try {
-            if ($this->main->getTenantStatus($tenantId) === MainTenantStore::STATUS_PROVISIONED) {
+            if ($current === MainTenantStore::STATUS_PROVISIONED) {
                 return new ProvisionResult($tenantId, $reservation->tenantDbName, $reservation->membershipId, true, true);
             }
             $this->assertNamingMatches($reservation);

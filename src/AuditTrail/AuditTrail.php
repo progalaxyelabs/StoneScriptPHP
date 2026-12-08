@@ -198,19 +198,24 @@ final class AuditTrail
      * Delete a row and every row referencing it, moving all of them into the audit trail in one transaction.
      *
      * @param array<string, scalar> $pk all primary-key columns of $table
+     * @param string|null $removalGroup (16.2) group the rows under this UUID instead of a fresh one, so several deletes of
+     *        one request (e.g. a tenant removal) restore together; null = a new group per call
+     * @param \DateTimeInterface|null $eraseAfter (16.2) the date the archived rows may be destroyed by
+     *        framework_audit_erase_expired(); null = kept forever
      * @throws AuditTrailException when refused (nothing was removed)
      */
-    public function delete(string $table, array $pk, string $reason, ?string $sourceTask = null, int $maxRows = 1000): AuditRemoval
+    public function delete(string $table, array $pk, string $reason, ?string $sourceTask = null, int $maxRows = 1000, ?string $removalGroup = null, ?\DateTimeInterface $eraseAfter = null): AuditRemoval
     {
         [$schema, $name] = self::splitTable($table);
-        if (trim($reason) === '' || $maxRows < 1 || $maxRows > 10000) {
+        if (trim($reason) === '' || $maxRows < 1 || $maxRows > 10000
+            || ($removalGroup !== null && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $removalGroup) !== 1)) {
             throw new AuditTrailException('framework_audit_invalid');
         }
         $actor = $this->actor();
         $rows = $this->callDb(($this->routedTenant)(), 'framework_audit_delete', [
             $schema . '.' . $name, self::json(self::pk($pk)), $actor->id, $actor->kind, $reason, $sourceTask,
             $this->requestId(), $this->source(), self::platformCode(), $this->tenantColumn(),
-            $maxRows,
+            $maxRows, $removalGroup, $eraseAfter?->format('Y-m-d\TH:i:sP'),
         ]);
         return self::removal($rows, 'o_removal_group');
     }
