@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.2.1]
+
+PATCH. `composer.lock` is tracked again for reproducible installs and CI (it had been untracked and gitignored since
+16.1.2). A release check was added (`CONTRIBUTING.md` release checklist and `tests/Unit/RepoHygieneTest.php`).
+No runtime code changes.
+
+## [16.2.0]
+
+MINOR. New tenant deprovisioning sequence and an erase-after date on the audit trail (see
+`docs/guides/TENANT-DEPROVISIONING.md`).
+
+UPGRADE ORDER for an app that calls `AuditTrail::delete()`: `AuditTrail::delete()` now always passes 13 arguments, so
+run `php stone generate audit-trail --update`, deploy the functions (the gateway replaces the 11-argument
+`framework_audit_delete` with the 13-argument one) and run the migration on the main database AND on every tenant
+database that holds an audit table, BEFORE or together with the new package. An app that never calls
+`AuditTrail::delete()` is unaffected. Rolling the package back after the functions were deployed breaks deletes.
+
+### Added
+- `TenantDeprovisioningSequence`: `TenantProvisioningSequence` run backwards. Journaled per (tenant, request), resumable,
+  idempotent; memberships, tenant data (hook `unseed_tenant`) and business rows (hook `archive_business_rows`) are
+  archived through the audit trail, and the tenant database is removed through the gateway database remove API
+  (gateway 4.15+) with a dump kept. Refuses a tenant with other active members.
+- Adapters `GatewayTenantDatabaseRemover`, `AuditTrailRowArchiver`, `DatabaseDeprovisionJournal`; `DatabaseMainTenantStore`
+  gained `listMembershipIds()` and `listActiveMemberIdentities()`.
+- `php stone generate tenancy` also writes `framework_deprovision_journal` and the `framework_deprovision_*` /
+  `tenancy_list_membership_ids` functions.
+- Audit trail: `framework_audit_records.erase_after`, `AuditTrail::delete()` takes `$removalGroup` and `$eraseAfter`, new
+  SQL function `framework_audit_erase_expired`, and a forward-only idempotent migration written by
+  `php stone generate audit-trail` (it replaces the 11-argument `framework_audit_delete`).
+
+### Changed
+- `TenantProvisioningSequence` refuses a tenant that is `deprovisioning` / `deprovisioned` (a replayed signup request can
+  no longer bring a removed tenant back).
+- `TenantDatabaseRemover::remove()` takes the tenant row's recorded database name; a name that is not the derived one
+  stops the removal, and only the gateway's own `not_found` counts as "already removed".
+- `php stone tenant:delete` is retired: it called methods that no longer exist; it now refuses with exit 2 and changes nothing.
+
 ## [16.1.2]
 
 PATCH. Repository layout, docs and test-suite only. No behaviour change and nothing to do in an app.

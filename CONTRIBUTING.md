@@ -46,6 +46,17 @@ issues) covers all of `src/`, and `phpstan-binding.neon` (level max) covers the 
   `php scripts/build-framework-manifest.php`. A unit test fails when it is stale.
 - Describe what changed and why, and link the issue.
 
+## Release checklist
+
+Before tagging a release:
+
+- `composer.lock` is tracked (never in `.gitignore`) and matches `composer.json`: `composer validate --check-lock`
+  exits 0 (the only expected warning is the intentional `version` field), and the lock only references public sources.
+  `tests/Unit/RepoHygieneTest.php` asserts this.
+- `composer.json` `"version"` equals the tag without the leading `v`; `CHANGELOG.md` has the entry.
+- A clean `composer install` from the lock, then the Unit and Feature suites, pass (Node.js must be on PATH).
+- `php scripts/build-framework-manifest.php` was run if shipped files changed.
+
 ## License
 
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).

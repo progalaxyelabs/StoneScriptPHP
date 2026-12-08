@@ -59,7 +59,13 @@ INSERT INTO orders SELECT ('bbbbbbbb-0000-4000-8000-' || lpad(g::text, 12, '0'))
 SQL
 
 # ---------------------------------------------------------------- gateway order: functions, then tables (twice)
-for f in framework_audit_secret_overrides framework_audit_is_secret framework_audit_blank_row framework_audit_ensure_partition framework_audit_attach_month framework_audit_pk_columns framework_audit_append framework_audit_delete framework_audit_restore framework_audit_query; do load "$T/functions/$f.pgsql.template"; done
+for f in framework_audit_secret_overrides framework_audit_is_secret framework_audit_blank_row framework_audit_ensure_partition framework_audit_attach_month framework_audit_pk_columns framework_audit_append framework_audit_delete framework_audit_restore framework_audit_query framework_audit_erase_expired; do load "$T/functions/$f.pgsql.template"; done
+# TEST-ONLY shim: the checks below predate 16.2 and call the 11-argument form; production callers always pass all 13.
+sql >/dev/null <<'SQL'
+CREATE FUNCTION framework_audit_delete(p_table TEXT, p_pk JSONB, p_actor_id TEXT, p_actor_kind TEXT, p_reason TEXT, p_source_task TEXT, p_request_id TEXT, p_source TEXT, p_platform_code TEXT, p_tenant_id TEXT, p_max_rows INTEGER)
+RETURNS TABLE (o_removal_group UUID, o_rows INTEGER, o_tables JSONB) LANGUAGE sql AS $f$
+  SELECT * FROM framework_audit_delete(p_table, p_pk, p_actor_id, p_actor_kind, p_reason, p_source_task, p_request_id, p_source, p_platform_code, p_tenant_id, p_max_rows, NULL::uuid, NULL::timestamptz) $f$;
+SQL
 load "$T/main/functions/framework_audit_is_tenant_owner.pgsql.template"
 load "$T/tables/framework_audit_records.pgsql.template"
 load "$T/tables/framework_audit_records.pgsql.template"
@@ -277,6 +283,33 @@ expect "I: override: table-specific secret, keep and global secret" "t|f|t|f" "$
 expect "I: override applies to the audit copy (kept api_key stays, legacy_pin blanked)" "key-Z|[blanked]" "$(val "SELECT concat_ws('|', r->>'api_key', r->>'legacy_pin') FROM framework_audit_blank_row('public','accounts','{\"api_key\":\"key-Z\",\"legacy_pin\":\"1234\",\"password_hash\":\"h\"}'::jsonb,'row') r")"
 sql -f /dev/stdin <"$T/functions/framework_audit_secret_overrides.pgsql.template" >/dev/null
 expect "I: the shipped override returns to defaults" "{}" "$(val "SELECT framework_audit_secret_overrides()")"
+
+# ---------------------------------------------------------------- J. 16.2: removal group, erase_after, erase sweep, upgrade migration
+sql >/dev/null <<'SQL'
+CREATE TABLE j_owner (id INT PRIMARY KEY, label TEXT);
+CREATE TABLE j_child (id INT PRIMARY KEY, owner_id INT NOT NULL REFERENCES j_owner (id), note TEXT);
+INSERT INTO j_owner VALUES (1, 'a'), (2, 'b'), (3, 'c');
+INSERT INTO j_child VALUES (10, 1, 'x'), (20, 2, 'y');
+SQL
+JG='cccccccc-0000-4000-8000-000000000001'
+expect "J: a named removal group is used for BOTH deletes of one request" "$JG|$JG" "$(val "SELECT (SELECT o_removal_group FROM framework_audit_delete('j_owner', '{\"id\": 1}', 'u', 'user', 'tenant removal', 'T-1', 'req-j', 'deprovision', 'plat', NULL, 1000, '$JG', '2027-01-01T00:00:00+00:00')) || '|' || (SELECT o_removal_group FROM framework_audit_delete('j_owner', '{\"id\": 2}', 'u', 'user', 'tenant removal', 'T-1', 'req-j', 'deprovision', 'plat', NULL, 1000, '$JG', '2027-01-01T00:00:00+00:00'))")"
+expect "J: every archived row (parents and children) carries erase_after" "4|4" "$(val "SELECT count(*) || '|' || count(erase_after) FROM framework_audit_records WHERE removal_group = '$JG'")"
+JU="$(val "SELECT o_removal_group FROM framework_audit_delete('j_owner', '{\"id\": 3}', 'u', 'user', 'no date', NULL, NULL, NULL, NULL, NULL, 1000)")"
+expect "J: a delete without a date keeps erase_after NULL (kept forever)" "1|0" "$(val "SELECT count(*) || '|' || count(erase_after) FROM framework_audit_records WHERE removal_group = '$JU'")"
+expect_error "J: the sweep refuses a bad limit" "SELECT * FROM framework_audit_erase_expired(now(), 0)" "framework_audit_invalid"
+expect "J: nothing is erased before its date" "0" "$(val "SELECT o_erased FROM framework_audit_erase_expired('2026-12-31T00:00:00+00:00', 100)")"
+expect "J: restoring a dated group before its date brings all 4 rows back" "4" "$(val "SELECT o_rows FROM framework_audit_restore('$JG', 'u', 'user', 'undo', NULL, NULL, NULL, NULL, NULL)")"
+JG2='cccccccc-0000-4000-8000-000000000002'
+sql >/dev/null -c "SELECT * FROM framework_audit_delete('j_owner', '{\"id\": 1}', 'u', 'user', 'again', NULL, NULL, NULL, NULL, NULL, 1000, '$JG2'::uuid, '2027-01-01T00:00:00+00:00'::timestamptz)" || echo "FAIL: J second removal"
+expect "J: after the date the sweep destroys the dated group and reports counts only" "t" "$(val "SELECT (o_erased >= 2 AND o_groups ? '$JG2') FROM framework_audit_erase_expired('2027-06-01T00:00:00+00:00', 100)")"
+expect "J: the erased group has no rows left" "0" "$(val "SELECT count(*) FROM framework_audit_records WHERE removal_group = '$JG2'")"
+expect "J: the undated removal is never erased" "1" "$(val "SELECT count(*) FROM framework_audit_records WHERE removal_group = '$JU'")"
+expect "J: non-delete records are never erased" "t" "$(val "SELECT count(*) > 0 FROM framework_audit_records WHERE action <> 'delete'")"
+# upgrade path: a table from before 16.2 gets the column from the migration, twice, without touching rows
+sql >/dev/null -c "ALTER TABLE framework_audit_records DROP COLUMN erase_after" 2>/dev/null
+load "$T/migrations/framework_audit_erase_after.pgsql.template"
+load "$T/migrations/framework_audit_erase_after.pgsql.template"
+expect "J: the migration (run twice) restores the erase_after column" "1" "$(val "SELECT count(*) FROM information_schema.columns WHERE table_name = 'framework_audit_records' AND column_name = 'erase_after'")"
 
 # ---------------------------------------------------------------- G. overhead
 MS="$(val "DO \$\$ DECLARE b TIMESTAMPTZ := clock_timestamp(); BEGIN FOR i IN 1..500 LOOP PERFORM framework_audit_append('u','user','r','GET /x','p','t','[{\"action\":\"retrieve\",\"table_name\":\"orders\",\"row_pks\":[{\"id\":1},{\"id\":2},{\"id\":3}]},{\"action\":\"update\",\"table_name\":\"orders\",\"row_pk\":{\"id\":1},\"changes\":{\"total\":[1,2]}}]'); END LOOP; CREATE TEMP TABLE perf AS SELECT round((extract(epoch FROM clock_timestamp() - b) * 1000 / 500)::numeric, 3) AS ms; END \$\$; SELECT ms FROM perf")"

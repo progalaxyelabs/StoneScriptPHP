@@ -306,6 +306,22 @@ final class TenantProvisioningSequenceTest extends TestCase
         $this->assertSame(1, $this->log->count('authority.failed'), 'the authority is told the reserved tenant failed');
     }
 
+    public function test_a_replay_for_a_tenant_that_was_removed_never_brings_it_back(): void
+    {
+        $first = $this->sequence()->provision($this->request());
+        foreach (['deprovisioning', 'deprovisioned'] as $status) {
+            $this->main->setTenantStatus($first->tenantId, $status);
+            $before = count($this->databases->created);
+            try {
+                $this->sequence()->provision($this->request());
+                $this->fail("a tenant in status $status must not be provisioned again");
+            } catch (\StoneScriptPHP\Tenancy\Provisioning\ProvisioningException $e) {
+                $this->assertSame(\StoneScriptPHP\Tenancy\Provisioning\ProvisioningException::STEP_RESERVE, $e->step);
+            }
+            $this->assertCount($before, $this->databases->created, 'no database is created again');
+        }
+    }
+
     public function test_an_already_provisioned_tenant_is_returned_unchanged_on_replay(): void
     {
         $seedRuns = 0;

@@ -11,8 +11,9 @@
  *                    framework_audit_is_tenant_owner (the default owner check behind audit reads)
  *   tenant database  tables/framework_audit_records.pgsql and the framework_audit_* functions
  *
- * There is no migration: the gateway creates the table from its declaration (functions first, then tables) and the
- * monthly partitions are created on demand by the first write of each month. Existing tenants get it with
+ * The gateway creates the table from its declaration (functions first, then tables) and the monthly partitions are
+ * created on demand by the first write of each month. One forward-only migration (16.2, `erase_after`) is written to
+ * each database's migrations folder: it adds the column to a table an earlier version created. Existing tenants get it with
  * `php stone gateway:migrate-tenant --database-id=<uuid>`.
  *
  * Never overwrites a file, except with --update: then the framework-owned FUNCTION files (those still starting with the
@@ -142,7 +143,22 @@ function auditTrailCopy(string $src, string $dst, bool $refresh = false): void
     echo '  Created: ' . auditTrailRel($dst) . "\n";
 }
 
-$functions = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query'];
+/**
+ * 16.2: the one forward-only migration (erase_after column on a table made by an earlier version). Written once
+ * per database, named `<timestamp>_framework_audit_erase_after.pgsql`; an existing one (any timestamp) is kept.
+ */
+function auditTrailMigration(string $src, string $dir): void
+{
+    foreach (is_dir($dir) ? (scandir($dir) ?: []) : [] as $entry) {
+        if (preg_match('/(^|_)framework_audit_erase_after\.(pgsql|sql)$/i', $entry) === 1) {
+            echo '  Skipped (already exists): ' . auditTrailRel($dir . DIRECTORY_SEPARATOR . $entry) . "\n";
+            return;
+        }
+    }
+    auditTrailCopy($src, $dir . DIRECTORY_SEPARATOR . gmdate('Ymd_His') . '_framework_audit_erase_after.pgsql');
+}
+
+$functions = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
 $refused = 0;
 echo "Generating the framework audit trail...\n";
 foreach ($targets as $scope => [$tables, $fns]) {
@@ -160,6 +176,7 @@ foreach ($targets as $scope => [$tables, $fns]) {
     foreach ($functions as $fn) {
         auditTrailCopy($templatesPath . "functions/{$fn}.pgsql.template", $fns . DIRECTORY_SEPARATOR . $fn . '.pgsql', $update);
     }
+    auditTrailMigration($templatesPath . 'migrations/framework_audit_erase_after.pgsql.template', dirname($fns) . DIRECTORY_SEPARATOR . 'migrations');
     if ($scope === 'main') {
         auditTrailCopy($templatesPath . 'main/functions/framework_audit_is_tenant_owner.pgsql.template', $fns . DIRECTORY_SEPARATOR . 'framework_audit_is_tenant_owner.pgsql', $update);
     }
