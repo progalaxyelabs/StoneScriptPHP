@@ -16,7 +16,7 @@ use StoneScriptPHP\ApiResponse;
  * SubscriptionMiddleware — DB_MODE-aware billing-check skip (2026-08-01).
  *
  * Before this fix, an authenticated request with a tenant_id under
- * DB_MODE=direct/pgandroid still called checkSubscription(), which calls
+ * a non-gateway DB_MODE (pgandroid) still called checkSubscription(), which calls
  * Database::getGatewayClient() — throwing, then swallowed by
  * checkSubscription()'s own catch(\Exception) and treated as "fail open".
  * Functionally harmless (fail-open either way) but wasteful: a guaranteed-fail
@@ -68,22 +68,6 @@ final class SubscriptionMiddlewareTest extends TestCase
         };
     }
 
-    public function test_direct_mode_skips_subscription_check_entirely(): void
-    {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_NAME', 'testdb');
-        $this->resetSingleton(Env::class);
-        $this->resetSingleton(Database::class);
-
-        $_SERVER['REQUEST_URI'] = '/portal/invoices';
-        AuthContext::setUser(new AuthenticatedUser(user_id: 'identity-1', tenant_id: 'tenant-abc'));
-
-        $mw  = new SubscriptionMiddleware();
-        $res = $mw->handle([], $this->nextSpy());
-
-        $this->assertSame('passed', $res->message, 'must skip straight to $next() under DB_MODE=direct');
-    }
-
     public function test_pgandroid_mode_skips_subscription_check_entirely(): void
     {
         if (function_exists('androidserver_db_exec')) {
@@ -130,8 +114,7 @@ final class SubscriptionMiddlewareTest extends TestCase
 
     public function test_exempt_path_skips_regardless_of_db_mode(): void
     {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_NAME', 'testdb');
+        $this->setEnv('DB_MODE', 'pgandroid');
         $this->resetSingleton(Env::class);
         $this->resetSingleton(Database::class);
 
@@ -146,8 +129,7 @@ final class SubscriptionMiddlewareTest extends TestCase
 
     public function test_no_tenant_id_skips_regardless_of_db_mode(): void
     {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_NAME', 'testdb');
+        $this->setEnv('DB_MODE', 'pgandroid');
         $this->resetSingleton(Env::class);
         $this->resetSingleton(Database::class);
 

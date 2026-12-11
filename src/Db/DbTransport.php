@@ -7,8 +7,10 @@ namespace StoneScriptPHP\Db;
 /**
  * The pluggable database transport contract behind Database::fn().
  *
- * Selected via Env::$DB_MODE (gateway | direct | pgandroid — default
- * gateway). Route handlers and generated model wrappers only ever call
+ * Selected via Env::$DB_MODE (gateway | pgandroid — default
+ * gateway). These transports are the ONLY place in the framework that
+ * executes anything against PostgreSQL; there is no other database API
+ * (tests/Unit/OneDatabaseApiGuardTest enforces this). Route handlers and generated model wrappers only ever call
  * Database::fn($name, $params) — they never touch a DbTransport directly.
  * Database resolves ONE transport instance per process (see
  * Database::initConnection()) and dispatches every Database::fn() call
@@ -19,7 +21,7 @@ namespace StoneScriptPHP\Db;
  * migrateV2, migrateAllV2, registerPlatform, uploadSchema, tenant-schema
  * routing via setTenantId) stay on GatewayClient itself, reached only via
  * Database::getGatewayClient() when DB_MODE=gateway — those are
- * gateway-specific multi-tenant-schema concepts with no direct/pgandroid
+ * gateway-specific multi-tenant-schema concepts with no pgandroid
  * equivalent, so they deliberately do NOT belong on this interface.
  */
 interface DbTransport

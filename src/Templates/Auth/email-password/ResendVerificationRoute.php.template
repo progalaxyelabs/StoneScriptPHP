@@ -5,10 +5,13 @@ namespace App\Routes\Auth;
 use StoneScriptPHP\IRouteHandler;
 use StoneScriptPHP\ApiResponse;
 use StoneScriptPHP\Lib\Email\MyZeptoMail;
-use PDO;
+use StoneScriptPHP\Database;
 
 /**
- * Resend Email Verification Route (Tenant-Aware)
+ * Resend Email Verification Route
+ *
+ * Database access: Database::fn('auth_ep_find_login') and Database::fn('auth_ep_save_verification_token')
+ * (functions/auth_ep_*.pgsql).
  *
  * Resends the email verification link to users who didn't receive it
  * or whose verification token has expired.
@@ -30,11 +33,8 @@ class ResendVerificationRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            // Get database connection (tenant-aware)
-            $db = $this->getDatabase();
-
             // Find user by email
-            $user = $this->findUser($db, $this->email);
+            $user = $this->findUser($this->email);
 
             // Always return success to prevent email enumeration
             if (!$user) {
@@ -48,10 +48,10 @@ class ResendVerificationRoute implements IRouteHandler
 
             // Generate new verification token
             $verificationToken = bin2hex(random_bytes(32));
-            $tokenExpiry = new \DateTime('+24 hours');
+            $tokenExpiry = new \DateTimeImmutable('+24 hours');
 
-            // Update user with new token
-            $this->updateVerificationToken($db, $user['id'], $verificationToken, $tokenExpiry);
+            // Replace the user's token
+            $this->updateVerificationToken($user['id'], $verificationToken, $tokenExpiry);
 
             // Send verification email
             $emailSent = $this->sendVerificationEmail(
@@ -89,61 +89,27 @@ class ResendVerificationRoute implements IRouteHandler
     }
 
     /**
-     * Get database connection based on multi-tenancy strategy
+     * Find the account by email (no row = unknown email).
      */
-    private function getDatabase(): PDO
+    private function findUser(string $email): ?array
     {
-        if (tenant_check()) {
-            $db = tenant_db();
-            if ($db) {
-                return $db;
-            }
+        $row = Database::fn('auth_ep_find_login', [$email])[0] ?? null;
+        if ($row === null) {
+            return null;
         }
-        return db_connection(getenv('DB_NAME'));
+        return [
+            'id' => (int) $row['o_user_id'],
+            'display_name' => $row['o_display_name'],
+            'email_verified' => (bool) $row['o_email_verified'],
+        ];
     }
 
     /**
-     * Find user by email
+     * Replace the user's verification token. Only its SHA-256 hash is stored.
      */
-    private function findUser(PDO $db, string $email): ?array
+    private function updateVerificationToken(int $userId, string $token, \DateTimeInterface $expiresAt): void
     {
-        if (tenant_check()) {
-            $stmt = $db->prepare(
-                'SELECT id, email, display_name, email_verified
-                 FROM users
-                 WHERE email = ? AND tenant_id = ? AND status = ?'
-            );
-            $stmt->execute([$email, tenant_id(), 'active']);
-        } else {
-            $stmt = $db->prepare(
-                'SELECT id, email, display_name, email_verified
-                 FROM users
-                 WHERE email = ? AND status = ?'
-            );
-            $stmt->execute([$email, 'active']);
-        }
-
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $result ?: null;
-    }
-
-    /**
-     * Update verification token
-     */
-    private function updateVerificationToken(
-        PDO $db,
-        int $userId,
-        string $token,
-        \DateTime $expiresAt
-    ): void {
-        $stmt = $db->prepare(
-            'UPDATE users
-             SET email_verification_token = ?,
-                 email_verification_expires_at = ?,
-                 updated_at = NOW()
-             WHERE id = ?'
-        );
-        $stmt->execute([$token, $expiresAt->format('Y-m-d H:i:s'), $userId]);
+        Database::fn('auth_ep_save_verification_token', [$userId, hash('sha256', $token), $expiresAt->format(DATE_ATOM)]);
     }
 
     /**

@@ -314,13 +314,11 @@ PHP;
         $config['APP_ENV'] = $this->ask('Environment', 'development');
         $config['APP_PORT'] = $this->ask('Port', '9100');
 
-        // Database
-        echo "\n📊 Database Configuration:\n";
-        $config['DB_HOST'] = $this->ask('Database host', 'localhost');
-        $config['DB_PORT'] = $this->ask('Database port', '5432');
-        $config['DB_NAME'] = $this->ask('Database name', strtolower(str_replace(' ', '_', $config['APP_NAME'])));
-        $config['DB_USER'] = $this->ask('Database user', 'postgres');
-        $config['DB_PASS'] = $this->ask('Database password', '', true);
+        // Database: the app reaches PostgreSQL only through a StoneScriptDB gateway (Database::fn()).
+        echo "\n📊 Database Gateway Configuration:\n";
+        $config['DB_GATEWAY_URL'] = $this->ask('Gateway URL', 'http://localhost:9000');
+        $config['DB_GATEWAY_PLATFORM'] = $this->ask('Platform name', strtolower((string) preg_replace('/[^A-Za-z0-9_]+/', '_', $config['APP_NAME'])));
+        $config['DB_GATEWAY_SCHEMA_NAME'] = $this->ask('Main schema name', 'main');
 
         // JWT
         echo "\n🔐 JWT Configuration:\n";
@@ -410,18 +408,10 @@ BASH;
         echo "🎉 Initialization complete!\n\n";
         echo "Next steps:\n";
 
-        $dbName = $_ENV['DB_NAME'] ?? 'mydb';
-        echo "  1. Create database: psql -c 'CREATE DATABASE $dbName'\n";
-
-        if ($this->isVendorMode) {
-            echo "  2. Start server: vendor/bin/stone serve (or ./stone serve)\n";
-            echo "  3. Generate route: vendor/bin/stone generate route login\n";
-            echo "  4. Run migrations: vendor/bin/stone migrate verify\n";
-        } else {
-            echo "  2. Start server: php stone serve\n";
-            echo "  3. Generate route: php stone generate route login\n";
-            echo "  4. Run migrations: php stone migrate verify\n";
-        }
+        $stone = $this->isVendorMode ? 'vendor/bin/stone' : 'php stone';
+        echo "  1. Run a StoneScriptDB gateway at DB_GATEWAY_URL, then deploy the schema: $stone gateway:migrate-main\n";
+        echo "  2. Start server: $stone serve" . ($this->isVendorMode ? ' (or ./stone serve)' : '') . "\n";
+        echo "  3. Generate route: $stone generate route login\n";
 
         echo "\n📖 Documentation: https://github.com/progalaxyelabs/StoneScriptPHP\n\n";
     }
@@ -453,12 +443,11 @@ APP_NAME="{$config['APP_NAME']}"
 APP_ENV={$config['APP_ENV']}
 APP_PORT={$config['APP_PORT']}
 
-# Database
-DB_HOST={$config['DB_HOST']}
-DB_PORT={$config['DB_PORT']}
-DB_NAME={$config['DB_NAME']}
-DB_USER={$config['DB_USER']}
-DB_PASS={$config['DB_PASS']}
+# Database (through the StoneScriptDB gateway)
+DB_MODE=gateway
+DB_GATEWAY_URL={$config['DB_GATEWAY_URL']}
+DB_GATEWAY_PLATFORM={$config['DB_GATEWAY_PLATFORM']}
+DB_GATEWAY_SCHEMA_NAME={$config['DB_GATEWAY_SCHEMA_NAME']}
 
 # JWT
 JWT_PRIVATE_KEY_PATH=./keys/jwt-private.pem

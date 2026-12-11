@@ -73,8 +73,8 @@ class GatewayTenantMiddleware implements MiddlewareInterface
 
         if ($tenantId !== null && $tenantId !== '') {
             // Route subsequent DB calls to this tenant's database — but only
-            // when the active transport IS the gateway. DB_MODE=direct/pgandroid
-            // have no "physical tenant database" concept to route to (see
+            // when the active transport IS the gateway. DB_MODE=pgandroid
+            // has no "physical tenant database" concept to route to (see
             // Database::isGatewayMode()'s docblock). This middleware is wired
             // unconditionally by Application::run() regardless of DB_MODE, so it
             // must ask before touching the gateway client.

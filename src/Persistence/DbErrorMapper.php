@@ -247,7 +247,7 @@ final class DbErrorMapper
      *  5. the captured text ends at the end of that line (or at ` (SQLSTATE`).
      * AUTHORING RULES: a RAISE must never start with an interpolated value, and a `[public...]` RAISE must never
      * interpolate (see PublicRaiseLint, run by `php stone validate sqlintegrity`). The long-term fix is a structured
-     * "public" signal from the gateway (task #10086); a message-text marker is inherently spoofable.
+     * "public" signal from the gateway; a message-text marker is inherently spoofable.
      *
      * @return array{status: ?int, message: string, code: ?string}|null status null = the marker gave none (400)
      */

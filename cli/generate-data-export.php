@@ -4,7 +4,7 @@
  * Data-Export Generator
  *
  * Scaffolds the async, streaming, resource-capped user-data-download
- * feature (owner priority) into the CONSUMING
+ * feature into the CONSUMING
  * platform's OWN database + codebase:
  *   - data_export_jobs table (queued/running/succeeded/failed/expired, with
  *     race-free admission control — one open export per requester+scope+tenant)
@@ -13,10 +13,11 @@
  *   - src/config/data-export.php — the per-platform table manifest (which
  *     tables are 'account'-scoped vs 'tenant'-scoped; EDIT BY HAND, the
  *     generator cannot know this platform's schema)
- *   - src/App/Lib/DataExport/* — the streaming worker (CSV via a genuine
- *     server-side Postgres CURSOR, XLSX via openspout/openspout's
- *     constant-memory writer; NEVER pg_dump, NEVER a whole table in PHP
- *     memory)
+ *   - src/App/Lib/DataExport/* — the streaming worker: each table is read
+ *     page by page through its own page function via Database::fn() (keyset
+ *     pagination; the worker opens no database connection of its own),
+ *     written as CSV or as XLSX via openspout/openspout's constant-memory
+ *     writer; NEVER a whole table in PHP memory
  *   - bin/export-worker.php — the worker's CLI entrypoint (--once / --loop;
  *     wire into cron/systemd/supervisor yourself, same posture as
  *     purge_expired_deletions())
@@ -71,8 +72,8 @@ if ($argc >= 2 && in_array($argv[1], ['--help', '-h', 'help'], true)) {
     echo "  - src/App/Database/Functions/Fn*.php (via php stone generate model)\n";
     echo "  - src/config/data-export.php (EDIT THIS — table manifest + tenancy_mode,\n";
     echo "    empty/unset by default)\n";
-    echo "  - src/App/Lib/DataExport/{ExportWorker,CursorStreamer,CsvStreamExporter,\n";
-    echo "    XlsxStreamExporter,WorkerDbConnection,ExportRowBudget,CellSanitizer,\n";
+    echo "  - src/App/Lib/DataExport/{ExportWorker,KeysetPager,CsvStreamExporter,\n";
+    echo "    XlsxStreamExporter,ExportRowBudget,CellSanitizer,\n";
     echo "    ExportRowCapExceededException}.php\n";
     echo "  - bin/export-worker.php (the worker's CLI entrypoint — --once/--loop/--reap)\n";
     echo "  - src/App/Routes/DataExport/PostEnqueueDataExportRoute.php (fail-closed\n";
@@ -81,18 +82,17 @@ if ($argc >= 2 && in_array($argv[1], ['--help', '-h', 'help'], true)) {
     echo "    (unless --skip-route, or the file isn't in the expected flat format)\n\n";
     echo "REQUIRED before this actually works:\n";
     echo "  1. composer require openspout/openspout   (XLSX constant-memory writer)\n";
-    echo "  2. Edit src/config/data-export.php — list this platform's real\n";
+    echo "  2. Edit src/config/data-export.php — list this app's real\n";
     echo "     'account'-scoped and 'tenant'-scoped tables, AND set 'tenancy_mode' to\n";
-    echo "     'single' or 'db_per_tenant' (+ 'resolve_tenant_database' if the latter).\n";
+    echo "     'single' or 'db_per_tenant' (the latter needs DB_MODE=gateway).\n";
     echo "     The worker refuses to export a scope with no tables configured, and\n";
-    echo "     refuses a tenant-scope job if tenancy_mode is unset or unresolvable —\n";
+    echo "     refuses a tenant-scope job if tenancy_mode is neither —\n";
     echo "     never guesses which database a tenant's rows live in.\n";
-    echo "  3. Set DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD env vars for the\n";
-    echo "     worker (same vars DB_MODE=direct uses) — the worker connects\n";
-    echo "     DIRECTLY to Postgres for genuine server-side cursor streaming; see\n";
-    echo "     WorkerDbConnection.php's header comment for why this is a deliberate\n";
-    echo "     exception to the gateway-only rule (worker is out-of-band, not a\n";
-    echo "     route handler).\n";
+    echo "  3. Write one PAGE FUNCTION per listed table (in your functions\n";
+    echo "     directory): fn(p_scope_value TEXT, p_after_key TEXT, p_limit INTEGER),\n";
+    echo "     filtered by p_scope_value, rows with key > p_after_key ordered by the\n";
+    echo "     key, at most p_limit (example in src/App/Lib/DataExport/KeysetPager.php).\n";
+    echo "     The worker calls them through Database::fn(), like the rest of the app.\n";
     echo "  4. If this platform does NOT use `php stone generate tenant-governance`,\n";
     echo "     replace PostEnqueueDataExportRoute::tenantExportIsAuthorized()'s body\n";
     echo "     with this platform's own real, positive tenant-ownership check —\n";
@@ -316,8 +316,7 @@ copyIfMissingDE(
 // ── 6. Worker library files ────────────────────────────────────────────
 echo "\n→ Creating worker library (src/App/Lib/DataExport)...\n";
 $libFiles = [
-    'WorkerDbConnection.php',
-    'CursorStreamer.php',
+    'KeysetPager.php',
     'ExportRowCapExceededException.php',
     'ExportRowBudget.php',
     'CellSanitizer.php',
@@ -444,14 +443,13 @@ echo "Next steps:\n";
 echo "1. composer require openspout/openspout   (required — XLSX writer)\n";
 echo "2. Run migrations: php stone gateway:migrate-main\n";
 echo "   gateway:migrate-tenant, whichever database you generated this against).\n";
-echo "3. Edit src/config/data-export.php — list this platform's real 'account'\n";
+echo "3. Edit src/config/data-export.php — list this app's real 'account'\n";
 echo "   and 'tenants' tables, AND set 'tenancy_mode' ('single' or\n";
-echo "   'db_per_tenant' + 'resolve_tenant_database'). The worker refuses to\n";
-echo "   export a scope with zero tables configured, or a tenant job with an\n";
-echo "   unset/unresolvable tenancy_mode (loud failure, never a silent\n";
-echo "   empty/wrong-database export).\n";
-echo "4. Set DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD for the worker process\n";
-echo "   (same vars DB_MODE=direct uses — see WorkerDbConnection.php).\n";
+echo "   'db_per_tenant'). The worker refuses to export a scope with zero\n";
+echo "   tables configured, or a tenant job with any other tenancy_mode (loud\n";
+echo "   failure, never a silent empty/wrong-database export).\n";
+echo "4. Write one page function per listed table (contract and example in\n";
+echo "   src/App/Lib/DataExport/KeysetPager.php) and deploy it with the others.\n";
 echo "5. If this platform does NOT use `php stone generate tenant-governance`,\n";
 echo "   replace PostEnqueueDataExportRoute::tenantExportIsAuthorized()'s body\n";
 echo "   with a real ownership check — until then tenant exports are\n";

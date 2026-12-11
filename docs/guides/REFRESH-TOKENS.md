@@ -28,7 +28,7 @@ A refresh token is only as revocable as the database row behind it. The framewor
 
 `RefreshTokenIssuer::configured()` returns the issuer so a platform's own login/exchange route calls
 `$issuer->issueSession($claims, TokenClaims::PURPOSE_AUTHENTICATION|AUTHORIZATION)` instead of
-`generateToken()` + `store()`. The generated email-password / mobile-otp routes do this when configured.
+`generateToken()` + `store()`. The generated email-password routes do this when configured.
 
 ## Before you enable it
 

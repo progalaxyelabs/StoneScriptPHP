@@ -14,7 +14,7 @@ use StoneScriptPHP\ApiResponse;
  * Supports path exclusion for public endpoints that don't require tenant context.
  *
  * Usage:
- *   $resolver = new TenantResolver($authDb, ['jwt', 'header', 'subdomain']);
+ *   $resolver = new TenantResolver(['jwt']);   // the verified token is the only tenant source
  *   $router->use(new TenantMiddleware($resolver, ['/api/health', '/api/public/*']));
  */
 class TenantMiddleware implements MiddlewareInterface

@@ -146,8 +146,8 @@ class StoreAccessMiddleware implements MiddlewareInterface
         }
 
         // Grant access: set tenant context for all downstream GatewayClient calls —
-        // but only when the active transport IS the gateway. DB_MODE=direct/pgandroid
-        // have no "physical tenant database" concept to route to (see
+        // but only when the active transport IS the gateway. DB_MODE=pgandroid
+        // has no "physical tenant database" concept to route to (see
         // Database::isGatewayMode()'s docblock, which already names this class as a
         // beneficiary — this call site is what makes that true). Same fix and same
         // 2026-08-01 android-server root cause as GatewayTenantMiddleware /

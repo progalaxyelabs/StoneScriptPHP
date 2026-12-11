@@ -552,9 +552,11 @@ php stone gateway:migrate-all-tenants        # Migrate all tenant DBs
 ### Multi-Tenancy
 
 ```bash
-php stone tenant:create "Acme Corp" acme     # Create tenant
-php stone tenant:list                        # List all tenants
+php stone generate tenancy                   # Scaffold tenancy functions + provision-tenant route
 ```
+
+Tenants are created by the provision-tenant route and read or changed through the scaffolded
+`tenancy_*` functions with `Database::fn()`. The old `tenant:*` commands were removed in 17.0.
 
 ### Testing & Maintenance
 

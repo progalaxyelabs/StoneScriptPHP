@@ -217,66 +217,59 @@ function auth_check(): bool
 }
 
 /**
- * Load full user data from database
+ * Load full user data for the authenticated user.
  *
- * Usage:
- *   // With custom loader function
- *   $dbUser = auth_load($db, function($user, $db) {
- *       $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
- *       $stmt->execute([$user->user_id]);
- *       return $stmt->fetch(PDO::FETCH_ASSOC);
- *   });
+ * The loader reads through Database::fn() (the framework's one database API):
  *
- *   // With database function class
- *   $dbUser = auth_load_fn($db, FnGetUserById::class);
+ *   $dbUser = auth_load(fn ($user) => Database::fn('get_user_by_id', [$user->user_id])[0] ?? null);
  *
- * @param PDO $db Database connection
- * @param callable $loaderFn Function to load user: fn(AuthenticatedUser, PDO): array|object|null
+ *   // Or with a generated model class
+ *   $dbUser = auth_load_fn(FnGetUserById::class);
+ *
+ * @param callable $loaderFn fn(AuthenticatedUser): array|object|null
  * @return array|object|null
  */
-function auth_load(PDO $db, callable $loaderFn): array|object|null
+function auth_load(callable $loaderFn): array|object|null
 {
     $user = auth();
     if (!$user) {
         return null;
     }
 
-    return StoneScriptPHP\Auth\UserLoader::load($user, $db, $loaderFn);
+    return StoneScriptPHP\Auth\UserLoader::load($user, $loaderFn);
 }
 
 /**
- * Load user data using a database function class
+ * Load user data using a generated database function class.
  *
- * @param PDO $db Database connection
  * @param string $functionClass Database function class (e.g., FnGetUserById::class)
- * @param string $method Method to call (default: 'run')
+ * @param string $method Static method to call with the user id (default: 'run')
  * @return mixed
  */
-function auth_load_fn(PDO $db, string $functionClass, string $method = 'run'): mixed
+function auth_load_fn(string $functionClass, string $method = 'run'): mixed
 {
     $user = auth();
     if (!$user) {
         return null;
     }
 
-    return StoneScriptPHP\Auth\UserLoader::loadWithFunction($user, $db, $functionClass, $method);
+    return StoneScriptPHP\Auth\UserLoader::loadWithFunction($user, $functionClass, $method);
 }
 
 /**
- * Load user from database and merge with JWT claims
+ * Load user data and merge it over the JWT claims.
  *
- * @param PDO $db Database connection
- * @param callable $loaderFn Function to load user
+ * @param callable $loaderFn fn(AuthenticatedUser): array|object|null
  * @return array Merged user data
  */
-function auth_load_merge(PDO $db, callable $loaderFn): array
+function auth_load_merge(callable $loaderFn): array
 {
     $user = auth();
     if (!$user) {
         return [];
     }
 
-    return StoneScriptPHP\Auth\UserLoader::loadAndMerge($user, $db, $loaderFn);
+    return StoneScriptPHP\Auth\UserLoader::loadAndMerge($user, $loaderFn);
 }
 
 // ===========================
@@ -344,33 +337,6 @@ function tenant_check(): bool
 }
 
 /**
- * Get tenant database connection
- *
- * Returns a PDO connection to the current tenant's database.
- * Automatically uses global connection pooling for performance.
- *
- * @param array|null $config Database configuration (optional, uses global pool config if not provided)
- * @return PDO|null PDO connection or null if no tenant context
- */
-function tenant_db(?array $config = null): ?PDO
-{
-    $tenant = tenant();
-
-    if (!$tenant || !$tenant->dbName) {
-        return null;
-    }
-
-    $pool = StoneScriptPHP\Database\DbConnectionPool::getInstance();
-
-    // Set config if provided
-    if ($config !== null) {
-        $pool->setConfig($config);
-    }
-
-    return $pool->getConnection($tenant->dbName, $config);
-}
-
-/**
  * Get tenant metadata value
  *
  * @param string $key Metadata key
@@ -382,58 +348,9 @@ function tenant_get(string $key, mixed $default = null): mixed
     return StoneScriptPHP\Tenancy\TenantContext::get($key, $default);
 }
 
-// ===========================
-// Database Connection Pool Functions
-// ===========================
-
-/**
- * Get database connection from global pool
- *
- * Returns a pooled PDO connection to any database.
- * Use this for non-tenant databases (auth, shared, etc.)
- *
- * @param string $database Database name
- * @param array|null $config Database configuration (optional, uses global pool config if not provided)
- * @return PDO
- */
-function db_connection(string $database, ?array $config = null): PDO
-{
-    $pool = StoneScriptPHP\Database\DbConnectionPool::getInstance();
-
-    // Set config if provided
-    if ($config !== null) {
-        $pool->setConfig($config);
-    }
-
-    return $pool->getConnection($database, $config);
-}
-
-/**
- * Set global database configuration
- *
- * Configure the connection pool once at application startup
- *
- * @param array $config Database configuration
- * @return void
- */
-function db_set_config(array $config): void
-{
-    StoneScriptPHP\Database\DbConnectionPool::getInstance()->setConfig($config);
-}
-
-/**
- * Get database connection pool statistics
- *
- * @return array
- */
-function db_pool_stats(): array
-{
-    $pool = StoneScriptPHP\Database\DbConnectionPool::getInstance();
-    return [
-        'active_connections' => $pool->getConnectionCount(),
-        'databases' => $pool->getActiveConnections()
-    ];
-}
+// tenant_db(), db_connection(), db_set_config() and db_pool_stats() were removed in 17.0: they handed
+// out raw PDO connections. Every database call goes through Database::fn(); the gateway routes a tenant's
+// calls to that tenant's database. See docs/upgrading/UPGRADE-17.md.
 
 // ===========================
 // Service Container Functions

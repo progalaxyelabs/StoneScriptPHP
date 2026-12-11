@@ -538,7 +538,7 @@ final class ClientIpTest extends TestCase
     {
         $dir = sys_get_temp_dir() . '/ssp_dotenv_' . bin2hex(random_bytes(4));
         mkdir($dir);
-        file_put_contents($dir . '/.env', "TRUSTED_PROXIES=10.0.0.5\nDB_MODE=direct\n");
+        file_put_contents($dir . '/.env', "TRUSTED_PROXIES=10.0.0.5\nDB_MODE=pgandroid\n");
         try {
             ClientIp::bootstrap([]);                       // runs before .env is loaded
             $this->assertArrayNotHasKey('TRUSTED_PROXIES', $_ENV);

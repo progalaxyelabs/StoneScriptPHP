@@ -11,7 +11,7 @@ use StoneScriptPHP\TenantDatabaseUnavailableException;
 
 /**
  * Integration-flavored unit tests for Database::fn()'s DB_MODE dispatch
- * (gateway | direct | pgandroid) added by the pluggable DbTransport refactor
+ * (gateway | pgandroid) added by the pluggable DbTransport refactor
  * (see src/Db/DbTransport.php).
  *
  * These go through the REAL (non-fake) Database::fn() path, so both the
@@ -61,31 +61,23 @@ final class DatabaseDbModeTest extends TestCase
         $prop->setValue(null, null);
     }
 
-    public function test_direct_mode_missing_db_name_fails_loud_before_any_query(): void
+    /**
+     * DB_MODE=direct (removed in 17.0) must never reach a database: the boot
+     * refuses it before any transport is built, even when the old direct
+     * connection settings are still present in the environment.
+     */
+    public function test_direct_mode_never_reaches_a_database(): void
     {
         $this->setEnv('DB_MODE', 'direct');
-        $this->unsetEnv('DB_NAME');
+        $this->setEnv('DB_GATEWAY_URL', 'http://gateway:9000');
+        $this->setEnv('DB_GATEWAY_PLATFORM', 'testplatform');
+        $this->setEnv('DB_HOST', '127.0.0.1');
+        $this->setEnv('DB_NAME', 'some_db');
         $this->resetSingleton(Env::class);
         $this->resetSingleton(Database::class);
 
         $this->expectException(\Exception::class);
-        $this->expectExceptionMessageMatches('/DB_NAME is required for DB_MODE=direct/');
-
-        Database::fn('get_user', []);
-    }
-
-    public function test_direct_mode_unreachable_host_maps_to_tenant_unavailable_503(): void
-    {
-        $this->setEnv('DB_MODE', 'direct');
-        // Loopback + a privileged/unused port -> ECONNREFUSED immediately,
-        // no hang, no real Postgres required.
-        $this->setEnv('DB_HOST', '127.0.0.1');
-        $this->setEnv('DB_PORT', '1');
-        $this->setEnv('DB_NAME', 'nonexistent_test_db');
-        $this->resetSingleton(Env::class);
-        $this->resetSingleton(Database::class);
-
-        $this->expectException(TenantDatabaseUnavailableException::class);
+        $this->expectExceptionMessage('DB_MODE=direct was removed');
 
         Database::fn('get_user', []);
     }

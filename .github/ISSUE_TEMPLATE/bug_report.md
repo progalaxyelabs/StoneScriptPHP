@@ -18,6 +18,6 @@ labels: bug
 - StoneScriptPHP version:
 - PHP version:
 - PostgreSQL version:
-- Using the StoneScriptDB gateway or `DB_MODE=direct`:
+- DB_MODE (`gateway` or `pgandroid`):
 
 Please do not report security problems here. See [SECURITY.md](../../SECURITY.md).

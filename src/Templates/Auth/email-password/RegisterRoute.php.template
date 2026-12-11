@@ -7,14 +7,15 @@ use StoneScriptPHP\ApiResponse;
 use StoneScriptPHP\Auth\RsaJwtHandler;
 use StoneScriptPHP\Lib\Email\MyZeptoMail;
 use StoneScriptPHP\Lib\Email\EmailValidator;
-use PDO;
+use StoneScriptPHP\Database;
 
 /**
- * User Registration Route (Tenant-Aware) with Email Verification
+ * User Registration Route with Email Verification
  *
  * Registers a new user with email and password.
  * Sends email verification link to confirm email address.
- * Works with both per-tenant and shared database strategies.
+ * Every database call is a PostgreSQL function through Database::fn() (functions/auth_ep_*.pgsql), in the
+ * main database (this public route carries no token, so nothing routes it to a tenant database).
  *
  * POST /api/auth/register
  * Body: { "email": "user@example.com", "password": "secret123", "display_name": "John Doe" }
@@ -43,33 +44,27 @@ class RegisterRoute implements IRouteHandler
                 return new ApiResponse('error', $emailValidator->getError(), null, 400);
             }
 
-            // Get database connection (tenant-aware)
-            $db = $this->getDatabase();
-
-            // Check if user already exists
-            if ($this->userExists($db, $this->email)) {
-                return new ApiResponse('error', 'User with this email already exists', null, 409);
-            }
-
             // Hash password
             $passwordHash = password_hash($this->password, PASSWORD_BCRYPT, ['cost' => 12]);
 
             // Check if email verification is enabled
             $verificationEnabled = getenv('EMAIL_VERIFICATION_ENABLED') !== 'false';
 
-            if ($verificationEnabled) {
-                // Email verification enabled - create user with verification token
-                $verificationToken = bin2hex(random_bytes(32));
-                $tokenExpiry = new \DateTime('+24 hours');
+            // One call checks for an existing account and creates the new one: no row back = already registered.
+            $userId = $this->createUser($passwordHash, !$verificationEnabled);
+            if ($userId === null) {
+                return new ApiResponse('error', 'User with this email already exists', null, 409);
+            }
 
-                $userId = $this->createUser(
-                    $db,
-                    $this->email,
-                    $passwordHash,
-                    $this->display_name,
-                    $verificationToken,
-                    $tokenExpiry
-                );
+            if ($verificationEnabled) {
+                // Email verification enabled - store only the hash of the token we email
+                $verificationToken = bin2hex(random_bytes(32));
+                $tokenExpiry = new \DateTimeImmutable('+24 hours');
+                Database::fn('auth_ep_save_verification_token', [
+                    $userId,
+                    hash('sha256', $verificationToken),
+                    $tokenExpiry->format(DATE_ATOM),
+                ]);
 
                 // Send verification email
                 $emailSent = $this->sendVerificationEmail($this->email, $this->display_name, $verificationToken);
@@ -92,14 +87,7 @@ class RegisterRoute implements IRouteHandler
                 ], $devData));
 
             } else {
-                // Email verification disabled - create user with verified email and return JWT
-                $userId = $this->createUserWithoutVerification(
-                    $db,
-                    $this->email,
-                    $passwordHash,
-                    $this->display_name
-                );
-
+                // Email verification disabled - the user was created verified; log in immediately
                 // Generate JWT token for immediate login
                 $jwtHandler = new RsaJwtHandler();
                 $claims = [
@@ -136,119 +124,18 @@ class RegisterRoute implements IRouteHandler
     }
 
     /**
-     * Get database connection based on multi-tenancy strategy
+     * Create the account. Returns the new user id, or null when the email is already registered.
      */
-    private function getDatabase(): PDO
+    private function createUser(string $passwordHash, bool $emailVerified): ?int
     {
-        if (tenant_check()) {
-            $db = tenant_db();
-            if ($db) {
-                return $db;
-            }
-        }
-        return db_connection(getenv('DB_NAME'));
-    }
+        $row = Database::fn('auth_ep_register', [
+            $this->email,
+            $passwordHash,
+            $this->display_name,
+            $emailVerified,
+        ])[0] ?? null;
 
-    /**
-     * Check if user exists
-     */
-    private function userExists(PDO $db, string $email): bool
-    {
-        if (tenant_check()) {
-            $stmt = $db->prepare('SELECT id FROM users WHERE email = ? AND tenant_id = ?');
-            $stmt->execute([$email, tenant_id()]);
-        } else {
-            $stmt = $db->prepare('SELECT id FROM users WHERE email = ?');
-            $stmt->execute([$email]);
-        }
-
-        return $stmt->fetch() !== false;
-    }
-
-    /**
-     * Create new user with email verification token
-     */
-    private function createUser(
-        PDO $db,
-        string $email,
-        string $passwordHash,
-        ?string $displayName,
-        string $verificationToken,
-        \DateTime $tokenExpiry
-    ): int {
-        if (tenant_check()) {
-            $stmt = $db->prepare(
-                'INSERT INTO users (tenant_id, email, password_hash, display_name, status, email_verified, email_verification_token, email_verification_expires_at, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, false, ?, ?, NOW(), NOW())
-                 RETURNING id'
-            );
-            $stmt->execute([
-                tenant_id(),
-                $email,
-                $passwordHash,
-                $displayName,
-                'active',
-                $verificationToken,
-                $tokenExpiry->format('Y-m-d H:i:s')
-            ]);
-        } else {
-            $stmt = $db->prepare(
-                'INSERT INTO users (email, password_hash, display_name, status, email_verified, email_verification_token, email_verification_expires_at, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, false, ?, ?, NOW(), NOW())
-                 RETURNING id'
-            );
-            $stmt->execute([
-                $email,
-                $passwordHash,
-                $displayName,
-                'active',
-                $verificationToken,
-                $tokenExpiry->format('Y-m-d H:i:s')
-            ]);
-        }
-
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $result['id'];
-    }
-
-    /**
-     * Create new user without verification (email_verified = true)
-     */
-    private function createUserWithoutVerification(
-        PDO $db,
-        string $email,
-        string $passwordHash,
-        ?string $displayName
-    ): int {
-        if (tenant_check()) {
-            $stmt = $db->prepare(
-                'INSERT INTO users (tenant_id, email, password_hash, display_name, status, email_verified, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, true, NOW(), NOW())
-                 RETURNING id'
-            );
-            $stmt->execute([
-                tenant_id(),
-                $email,
-                $passwordHash,
-                $displayName,
-                'active'
-            ]);
-        } else {
-            $stmt = $db->prepare(
-                'INSERT INTO users (email, password_hash, display_name, status, email_verified, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, true, NOW(), NOW())
-                 RETURNING id'
-            );
-            $stmt->execute([
-                $email,
-                $passwordHash,
-                $displayName,
-                'active'
-            ]);
-        }
-
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $result['id'];
+        return $row === null ? null : (int) $row['o_user_id'];
     }
 
     /**

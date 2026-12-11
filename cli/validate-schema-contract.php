@@ -33,8 +33,14 @@ declare(strict_types=1);
  *
  * Connection parameters, in priority order: CLI flag, then environment
  * variable (DATABASE_HOST / DATABASE_PORT / DATABASE_DBNAME / DATABASE_USER
- * / DATABASE_PASSWORD — the same names `php stone migrate verify` reads via
- * StoneScriptPHP\Migrations), then a bare-minimum localhost default.
+ * / DATABASE_PASSWORD), then a bare-minimum localhost default.
+ *
+ * The one place outside the transport layer that still opens its own
+ * PostgreSQL connection: an out-of-band developer/deploy-gate tool that reads
+ * ONLY the system catalog (pg_proc / pg_type) of a database you name with
+ * explicit credentials. It never reads or writes application data and is not
+ * reachable from a request. It is not part of the runtime database API
+ * (Database::fn), which is the only one the framework has.
  *
  * Exit codes: 0 = every Fn* DTO matches its live DB function, 1 = at least
  * one mismatch (or a connection failure) found.

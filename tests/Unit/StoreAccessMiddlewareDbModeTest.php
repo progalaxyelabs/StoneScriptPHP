@@ -18,7 +18,7 @@ use StoneScriptPHP\ApiResponse;
  * StoreAccessMiddlewareTest.php's own docblock explicitly says is NOT
  * reached by its cases ("covered by integration/E2E, not here").
  *
- * Before this fix, a SUCCESSFUL membership check under DB_MODE=direct/pgandroid
+ * Before this fix, a SUCCESSFUL membership check under DB_MODE=pgandroid
  * still called Database::getGatewayClient()->setTenantId() unconditionally and
  * threw — turning a legitimate, authorized request into an uncaught exception
  * right after access was correctly granted. Same root cause and same fix
@@ -112,27 +112,6 @@ final class StoreAccessMiddlewareDbModeTest extends TestCase
             Database::getGatewayClient()->getTenantId(),
             'gateway mode must still call setTenantId() after a granted membership check'
         );
-    }
-
-    public function test_direct_mode_skips_set_tenant_id_and_still_grants_access(): void
-    {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_NAME', 'testdb');
-        $this->resetSingleton(Env::class);
-        $this->resetSingleton(Database::class);
-
-        AuthContext::setUser(new AuthenticatedUser(user_id: 'identity-1', tenant_id: 'tenant-abc'));
-
-        $mw = $this->grantingMiddleware('tenant-abc');
-
-        // Regression guard: pre-fix, a GRANTED membership check under
-        // DB_MODE=direct still threw right here trying to set gateway
-        // tenant context — turning "access granted" into a 500.
-        $res = $mw->handle($this->tenantScopedRequest('tenant-abc'), function () {
-            return new ApiResponse('ok', 'passed', null, 200);
-        });
-
-        $this->assertSame('passed', $res->message, 'must grant access without throwing under DB_MODE=direct');
     }
 
     public function test_pgandroid_mode_skips_set_tenant_id_and_still_grants_access(): void

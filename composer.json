@@ -1,6 +1,6 @@
 {
     "name": "progalaxyelabs/stonescriptphp",
-    "version": "16.2.2",
+    "version": "17.0.0",
     "description": "Core Framework Library - Use progalaxyelabs/stonescriptphp-server to create new projects. Modern PHP backend framework for building APIs with PostgreSQL. Installed automatically as a dependency when you create projects with stonescriptphp-server.",
     "type": "library",
     "license": "MIT",
@@ -42,7 +42,7 @@
     },
     "suggest": {
         "ext-redis": "Required for Redis caching support",
-        "ext-pdo_pgsql": "Required for DB_MODE=direct (pluggable database transport — talks to PostgreSQL directly via PDO instead of the gateway); also required by the `php stone generate data-export` worker for genuine server-side cursor streaming",
+        "ext-pdo_pgsql": "Required only by the `php stone generate data-export` worker for genuine server-side cursor streaming (the framework itself reaches PostgreSQL only through the gateway or pgandroid transport)",
         "openspout/openspout": "Required for `php stone generate data-export`'s XLSX output — a genuinely constant-memory streaming writer (phpoffice/phpspreadsheet is not)",
         "google/apiclient": "Required for Google OAuth authentication (install via: php stone generate auth:google)",
         "phpoffice/phpspreadsheet": "Required for Excel/CSV export features",

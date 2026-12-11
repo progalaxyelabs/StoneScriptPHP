@@ -7,8 +7,8 @@ namespace StoneScriptPHP\Db;
 use Throwable;
 
 /**
- * Thrown by non-gateway DbTransport implementations (DirectTransport,
- * PgandroidTransport) when a Database::fn() call fails.
+ * Thrown by non-gateway DbTransport implementations (PgandroidTransport)
+ * when a Database::fn() call fails.
  *
  * This is the transport-agnostic equivalent of GatewayException: it lets
  * Database::_fn() apply the exact same "connection failure -> 503" policy
@@ -19,6 +19,19 @@ use Throwable;
  */
 class DbTransportException extends \Exception
 {
+    /**
+     * SQLSTATE class 08 (connection exception) + Postgres admin-shutdown /
+     * crash codes: the SQLSTATEs that mean "the database is unreachable"
+     * rather than "the query failed against a live connection". Mirrors the
+     * distinction GatewayException::getGatewayError() === 'connection_failed'
+     * draws for gateway mode. The single source of truth for this table in
+     * the framework; do not duplicate it.
+     */
+    public const CONNECTION_FAILURE_SQLSTATES = [
+        '08000', '08001', '08003', '08004', '08006', '08007', '08P01',
+        '57P01', '57P02', '57P03',
+    ];
+
     /** @var \WeakMap<DbTransportException,string>|null raw driver text, kept OFF the exception object */
     private static ?\WeakMap $rawCauses = null;
 
@@ -28,8 +41,8 @@ class DbTransportException extends \Exception
     /**
      * @param string $message
      * @param bool $isConnectionFailure True when the underlying database is
-     *   unreachable (connection refused/lost/timed out) - the direct/
-     *   pgandroid analogue of the gateway's `connection_failed` error code.
+     *   unreachable (connection refused/lost/timed out) - the pgandroid
+     *   analogue of the gateway's `connection_failed` error code.
      *   False for a query-level failure (bad SQL, business-rule exception,
      *   constraint violation) that reached a live connection.
      * @param int $code

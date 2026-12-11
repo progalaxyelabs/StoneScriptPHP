@@ -5,13 +5,14 @@ namespace App\Routes\Auth;
 use StoneScriptPHP\IRouteHandler;
 use StoneScriptPHP\ApiResponse;
 use StoneScriptPHP\Auth\RsaJwtHandler;
-use PDO;
+use StoneScriptPHP\Database;
 
 /**
- * User Login Route (Tenant-Aware)
+ * User Login Route
  *
  * Authenticates user with email and password.
- * Works with both per-tenant and shared database strategies.
+ * The account is read through Database::fn('auth_ep_find_login') (functions/auth_ep_find_login.pgsql), in the
+ * main database (this public route carries no token, so nothing routes it to a tenant database).
  *
  * POST /api/auth/login
  * Body: { "email": "user@example.com", "password": "secret123" }
@@ -32,35 +33,24 @@ class LoginRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            // Get database connection (tenant-aware)
-            $db = $this->getDatabase();
-
-            // Find user by email
-            $user = $this->findUser($db, $this->email);
+            $user = Database::fn('auth_ep_find_login', [$this->email])[0] ?? null;
 
             if (!$user) {
                 return new ApiResponse('error', 'Invalid credentials', null, 401);
             }
 
-            // Verify password
-            if (!password_verify($this->password, $user['password_hash'])) {
+            if (!password_verify($this->password, (string) $user['o_password_hash'])) {
                 return new ApiResponse('error', 'Invalid credentials', null, 401);
             }
 
-            // Check user status
-            if ($user['status'] !== 'active') {
-                return new ApiResponse('error', 'Account is not active', null, 403);
-            }
-
-            // Update last login timestamp
-            $this->updateLastLogin($db, $user['id']);
+            $userId = (int) $user['o_user_id'];
 
             // Generate JWT token
             $jwtHandler = new RsaJwtHandler();
             $claims = [
-                'user_id' => $user['id'],
-                'email' => $user['email'],
-                'display_name' => $user['display_name'],
+                'user_id' => $userId,
+                'email' => $user['o_email'],
+                'display_name' => $user['o_display_name'],
                 'user_role' => 'user',  // You can add roles table if needed
                 'tenant_id' => tenant_id()
             ];
@@ -70,74 +60,21 @@ class LoginRoute implements IRouteHandler
                 $claims,
                 \StoneScriptPHP\Auth\TokenClaims::PURPOSE_AUTHENTICATION,
                 null,
-                \StoneScriptPHP\Auth\RefreshTokens\RefreshTokenIssuer::qualifiedSubject($user['id'], tenant_check() ? tenant_id() : null)
+                \StoneScriptPHP\Auth\RefreshTokens\RefreshTokenIssuer::qualifiedSubject($userId, tenant_check() ? tenant_id() : null)
             );
             $token = $session?->accessToken ?? $jwtHandler->generateToken($claims);
 
             return new ApiResponse('success', 'Login successful', [
-                'user_id' => $user['id'],
-                'email' => $user['email'],
-                'display_name' => $user['display_name'],
+                'user_id' => $userId,
+                'email' => $user['o_email'],
+                'display_name' => $user['o_display_name'],
                 'token' => $token,
                 'refresh_token' => $session?->refreshToken
             ]);
 
         } catch (\Exception $e) {
-            log_error("LoginRoute: {$e->getMessage()}");
+            log_error('LoginRoute: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return new ApiResponse('error', 'Login failed', null, 500);
         }
-    }
-
-    /**
-     * Get database connection based on multi-tenancy strategy
-     */
-    private function getDatabase(): PDO
-    {
-        // For per-tenant database strategy
-        if (tenant_check()) {
-            $db = tenant_db();
-            if ($db) {
-                return $db;
-            }
-        }
-
-        // For shared database or non-tenant setup
-        return db_connection(getenv('DB_NAME'));
-    }
-
-    /**
-     * Find user by email
-     */
-    private function findUser(PDO $db, string $email): ?array
-    {
-        // For shared database with tenant_id
-        if (tenant_check()) {
-            $stmt = $db->prepare(
-                'SELECT id, email, password_hash, display_name, status
-                 FROM users
-                 WHERE email = ? AND tenant_id = ?'
-            );
-            $stmt->execute([$email, tenant_id()]);
-        } else {
-            // For per-tenant database
-            $stmt = $db->prepare(
-                'SELECT id, email, password_hash, display_name, status
-                 FROM users
-                 WHERE email = ?'
-            );
-            $stmt->execute([$email]);
-        }
-
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $result ?: null;
-    }
-
-    /**
-     * Update last login timestamp
-     */
-    private function updateLastLogin(PDO $db, int $userId): void
-    {
-        $stmt = $db->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?');
-        $stmt->execute([$userId]);
     }
 }
