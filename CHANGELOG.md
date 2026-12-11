@@ -7,6 +7,179 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.2.2] - 2026-12-11
+
+### Security
+- Auth / tenancy: a verified token now selects the request's tenant (and so its tenant database) only when this API
+  vouches for it. A valid signature proves who issued a token, not that this API ever checked that the holder belongs
+  to the tenant the token names. New `TenantClaimPolicy` removes the tenant claims from the verified claims in two
+  cases:
+  - the token's `platform_code` names another platform than this server's platform code (rule 1, every verifier and
+    auth middleware);
+  - the token was accepted through another issuer's JWKS, for example an identity token of the central auth service
+    (rule 2: `HybridApiTokenJwtHandler`, `TrustedIssuerVerifier` jwks entries, `MultiAuthJwtValidator` /
+    `MultiAuthJwtAdapter` for every token that this API's own signing key does not verify, `CentralizedAuth::validateJWT()`
+    in `AuthService.php`). `MultiAuthJwtValidator` keeps a tenant only when this API's own local signing key verifies
+    the token; an issuer STRING equal to this API's `JWT_ISSUER` is not enough (otherwise setting `JWT_ISSUER` to the
+    auth service's issuer would let every auth-service token keep its tenant).
+
+  "Tenant claims" are every claim `TenantResolver` can read: every `tenant_*` claim (`tenant_id`, `tenant_uuid`,
+  `tenant_slug`, `tenant_db`, ...) and the aliases `tid`, `tuid`, `tdb`, `tslug`. Every other claim is kept: the
+  identity, e-mail and non-tenant role claims (`role_id`, `roles`, ...) stay as they were; the token stays valid, it
+  just carries no tenant. `GatewayTenantMiddleware` sets no tenant from it and the tenant guards
+  (`RequireTenantMiddleware`, `RequireApiTokenMiddleware`, `TenantUrlMatchMiddleware`) refuse it. Whether the request
+  then runs against the main database depends on what ELSE can select a tenant: see the `TenantResolver` upgrade note
+  below. Applied in `JwtAuthMiddleware`,
+  `AccessTokenMiddleware`, `ValidateJwtMiddleware`, `RefreshTokenMiddleware` (through `TrustedIssuerVerifier`) and the
+  verifiers above.
+- Auth: `POST {prefix}/provision-tenant` no longer falls back to the auth service's `access_token` when it cannot sign
+  this API's token (no signing key, signing failure). That identity token carries no tenant on this API any more, so
+  the client got a session that silently ran outside the tenant it had just created. It now answers
+  `500 api_token_unavailable` (the tenant is provisioned; a retry is idempotent). The token it mints now carries
+  `platform_code` (it was missing).
+- Auth: accept-invite (`InvitationCompletionService::complete()`, legacy tenancy flow, the default) no longer falls
+  back to the auth service's `access_token` when it cannot sign this API's token. It throws
+  `InvitationException` `api_token_unavailable` (HTTP 500) instead, BEFORE the invitation is marked accepted, so the
+  invitee can retry once signing works. A retry calls your `membership_writer` again, so it must be idempotent
+  (an upsert, not a plain INSERT). The token it mints now carries
+  `platform_code` (it was missing). The generated `config/invitations.php` template now reads the signing key and
+  issuer from this API's signing identity (`Env`, so `.env` values count, not `getenv()`), and the platform code from
+  the configured one (`auth.platform.code` over `PLATFORM_CODE`, trimmed).
+- Auth: `TokenExchangeService::validateAndExchangeApiToken()` and the legacy `validateAndExchange()` copied
+  `tenant_id` (and the other tenant claims) from the JWKS-verified auth token into a token signed with THIS API's
+  key, with no membership check. They now drop the tenant claims first (`TenantClaimPolicy::forForeignIssuer()`), so
+  the token they return carries no tenant. `validateAndExchangeApiToken()` is **deprecated**: validate with
+  `validateIdentityToken()`, check membership in your own data, then mint with `exchangeApiToken()` (or use the
+  exchange route).
+- Auth: the configured platform code is normalised (surrounding whitespace removed) once, where it is loaded
+  (`ExternalAuthConfig`, `Application::run`), so the tokens this API mints carry exactly the string they are later
+  compared with. `ExchangeRoute` always mints with this platform's code.
+- Tenancy: `TenantQueryBuilder` (shared-database strategy) dropped the `tenant_id` filter once `where()` or `find()`
+  added a condition, so one tenant could read, update and delete another tenant's rows. The tenant condition is now
+  added to every query and caller conditions are grouped in parentheses. Operators are limited to `=`, `!=`, `<>`,
+  `<`, `<=`, `>`, `>=`, `LIKE`, `NOT LIKE`, `ILIKE`, `NOT ILIKE`; column names, `select()` items and `orderBy()` must
+  be plain identifiers (expressions are rejected). `insert()`/`update()` always write the current tenant, `insert()`
+  without a tenant context throws, and an empty tenant id fails closed. Reported by GitHub user kta1kri.
+- Tenancy: `TenantQueryBuilder` is **deprecated** and will be removed in 17.0. Use tenant-scoped SQL functions called
+  through `Database::fn()` (see the auth template READMEs).
+- Subscriptions: the Razorpay webhook (`POST /subscription/webhook/razorpay`) no longer activates a subscription for
+  any captured payment that carries a subscriber's e-mail. Before, any signature-valid `payment.captured` (any amount,
+  any currency, any payment link of the same Razorpay account) activated the hard-coded `annual` plan for the
+  subscription whose `owner_email` matched the payer e-mail, and refunds kept access.
+  Now a payment grants access ONLY when its `order_id` names an order the server recorded when it created it (new
+  table `subscription_orders`). Tenant, plan, price, currency and duration all come from that record; payment notes,
+  checkout options and the payer e-mail are never read. The payment must be captured, in the order's currency, for
+  the order's exact amount; one order buys one period (a second payment on a paid order grants nothing).
+  `payment.captured` and `order.paid` are both handled, in either order. A payment with no server order record (an
+  invoice, another product, a payment link) is ignored and logged, not quarantined.
+  `refund.processed` / `payment.dispute.lost` now take away only the unused part of the period the reversed payment
+  bought (later renewals stacked after it move back by the same amount); the subscription becomes
+  `refunded`/`chargeback` only when no paid time is left. Partial refunds are recorded and leave access unchanged
+  (refunds adding up to the full amount count as full). Reversals of payments that are not ours are ignored.
+  Our own payments that cannot be applied automatically (amount/currency mismatch, duplicate payment on a paid order,
+  a reversal of a payment recorded before this release) go to `WebhookQuarantine`.
+  A payment with no status is treated as not captured (fail closed). A lost dispute is always a FULL reversal of the
+  payment, also after an earlier partial refund.
+  A refund or lost dispute that arrives BEFORE its capture was applied marks the payment's order reversed (new column
+  `subscription_orders.reversed_payment_id`); the late `payment.captured` / `order.paid` is then refused
+  (`order_reversed`) and quarantined, so a retried capture can never grant a period for money already returned.
+  When a payment restarts a subscription from now (for example a suspended tenant that still had paid time), the
+  earlier paid orders' periods are ended at that moment, so a later refund of an earlier payment no longer takes
+  time from the new payment. Admin activation (`sub_activate`) follows the same rule when it restarts a subscription.
+  A payment that is not for a recorded order but carries subscription-looking checkout notes (`tenant_id`,
+  `plan_code`, or this platform's `platform_code`) raises an ALERT log for a human (typically an app whose checkout
+  still creates orders without `SubscriptionCheckout`). Invoice collection payments (notes with `invoice_ref`) and
+  payments whose notes name another platform never alert. The notes are used only to decide whether to alert;
+  nothing is granted from them.
+- Subscriptions: `sub_activate` (admin activation) records the plan's currency instead of the literal `INR`, and a
+  payer e-mail only fills an empty `owner_email`, it no longer replaces it. `sub_find_by_email` is deprecated: the
+  framework no longer uses it; never use it to decide who paid.
+
+### Added
+- `SubscriptionCheckout::createOrder($tenantId, $planCode)`: creates the gateway order at the plan's price through
+  the injected `PaymentProvider` and records it server-side (`sub_record_order`). Opt-in route
+  `POST {prefix}/order` (`'checkout' => true` in `SubscriptionRoutes::register`, needs `payment_provider`): body
+  `{"plan_code": "..."}`, tenant from the JWT, returns `order_id`, `amount_cents`, `currency`, `key_id` for the hosted
+  checkout. It is exempt from `SubscriptionMiddleware` in `block` mode so an expired tenant can renew.
+
+### Upgrade notes (tenant claims in tokens)
+- **What is dropped.** Tenant claims of a token that names another platform, and of every token accepted through
+  another issuer's JWKS. The identity of those tokens is kept; only the tenant is ignored.
+- **Who breaks.** Apps that routed business calls with the auth service's token (the identity token from sign-in)
+  because it carried a `tenant_id`. Those calls now run without a tenant: tenant-scoped routes answer
+  `tenant_context_required` (or read whatever database something else selects when nothing guards them, see
+  `TenantResolver` below). **Fix:** exchange the identity
+  token for this API's token (`POST {prefix}/exchange`, or the token returned by `provision-tenant` /
+  `select-tenant`) and send that token on business calls. Apps that already use the exchange-minted API token are
+  not affected.
+- **Missing claim, unconfigured code: fail open.** A token with no (or an empty) `platform_code` claim keeps its
+  tenant under rule 1, and so does every token when this server has no platform code. Reason: tokens minted before
+  the claim existed, and local signers that never stamp it, must keep working; external-auth platforms cannot boot
+  without a platform code anyway. Rule 2 still applies to such tokens. A `platform_code` claim that is present but not
+  a non-empty string never matches.
+- **Platform code precedence.** `auth.platform.code` in the auth config wins over the `PLATFORM_CODE` environment
+  variable, everywhere (boot check, policy, exchange, provisioning, subscriptions). A value with surrounding
+  whitespace is trimmed and logged as a warning at boot: remove the whitespace from your configuration.
+- **Custom verifiers.** A `JwtHandlerInterface` / verifier of your own must call `TenantClaimPolicy::forPlatform()` on
+  the claims of tokens it signs itself and `TenantClaimPolicy::forForeignIssuer()` on the claims of tokens it accepts
+  through another issuer's keys. The framework's middlewares apply rule 1 again on whatever a verifier returns, but
+  only the verifier knows which key accepted a token. `TenantClaimPolicy::isTenantClaim()` tells which claims count.
+- **New log line.** `TenantClaimPolicy: tenant claims ignored (<reason>); the token carries no tenant on this API.`
+  `platform_mismatch` is a WARNING (a token of another platform reached this API: investigate). `foreign_issuer` is
+  DEBUG only: it is the normal case for every identity token of the auth service.
+- **provision-tenant** needs a working API token signing key (`JWT_PRIVATE_KEY_PATH` / `JWT_ISSUER`, or the auth
+  config's signing overrides); without one it now answers `500 api_token_unavailable` instead of returning the
+  identity token.
+- **accept-invite** (generated `PostAcceptInvitationRoute` + `config/invitations.php`, legacy tenancy flow with
+  `'card' => true`, the default) needs the same working signing key; without one it now answers
+  `500 api_token_unavailable` instead of returning the identity token, and the invitation stays pending. In an app
+  generated before this release, edit `config/invitations.php`: replace the `getenv('JWT_PRIVATE_KEY_PATH')`,
+  `getenv('JWT_PRIVATE_KEY_PASSPHRASE')` and `getenv('JWT_ISSUER')` values with
+  `\StoneScriptPHP\Auth\LocalSigningIdentity::current()->privateKeyPath` / `->privateKeyPassphrase` / `->issuer`
+  (`getenv()` does not see `.env` values, so `.env`-configured apps never minted a token and silently fell back), and
+  `platform_code` with `\StoneScriptPHP\Auth\TenantClaimPolicy::platformCode()`. The other settings there
+  (`PORTAL_BASE_URL`, `APP_NAME`, `AUTH_SERVICE_URL`, `AUTH_ISSUER`, `EXTERNAL_AUTH_CLIENT_SECRET`) have the same
+  `getenv()` problem: read them through `\StoneScriptPHP\Env::get_instance()` too (the regenerated template shows
+  how). Make `membership_writer` idempotent, since a retried accept calls it again. Map the new
+  `api_token_unavailable` code in your route if it lists codes explicitly.
+- **TenantResolver falls through to the `X-Tenant-ID` header.** `TenantResolver`'s default strategies are
+  `['jwt', 'header', 'subdomain']` (also in the email-password / mobile-otp auth templates and the `TenantMiddleware`
+  example). Once a token's tenant is removed, the `jwt` strategy finds nothing and the resolver takes the
+  CLIENT-CHOSEN `X-Tenant-ID` / `X-Tenant-UUID` / `X-Tenant-Slug` header instead. A stripped token therefore does NOT
+  always reach the main database. **Remove `'header'` (and `'subdomain'`) from the strategies unless a membership
+  check of the resolved tenant follows.**
+- **Non-tenant role claims are kept.** `role_id`, `roles` and other claims that are not tenant claims stay in a
+  stripped token. Do not authorise tenant-scoped actions from those claims without a tenant from a token this API
+  signed.
+- **`TokenExchangeService::validateAndExchangeApiToken()` / `validateAndExchange()`** now return a token without
+  tenant claims (see Security). Callers that relied on the copied `tenant_id` must check membership and mint with
+  `exchangeApiToken()` instead.
+- **Breaking: `TenantQueryBuilder` operator and identifier limits.** `where()` accepts only `=`, `!=`, `<>`, `<`,
+  `<=`, `>`, `>=`, `LIKE`, `NOT LIKE`, `ILIKE`, `NOT ILIKE` (anything else, e.g. `IN`, `IS NULL`, `BETWEEN`, now
+  throws), and column names, `select()` items and `orderBy()` must be plain identifiers (expressions throw).
+  `insert()` without a tenant context throws. Move such queries to tenant-scoped SQL functions.
+
+### Upgrade notes (apps using the Razorpay subscription webhook)
+- **Activation now requires the server-side order record.** After upgrading, a payment whose order was not created
+  through `SubscriptionCheckout` (or `POST {prefix}/order`) never activates anything. Change your purchase flow to
+  create the order through one of them, with the tenant from the authenticated session, and open the checkout with
+  the returned `order_id`. Orders created before the upgrade are not in the ledger: activate those payments by hand
+  (admin activation) if any are still pending.
+- Deploy the new table `sub_013_subscription_orders.pgsql` and the functions `sub_record_order`,
+  `sub_apply_order_payment`, `sub_reverse_order_payment` and the updated `sub_activate` (see
+  `SubscriptionRoutes::getSchemaFiles()`). All new functions are plpgsql, so the gateway's functions-before-tables
+  order is safe; nothing existing is altered or dropped. **Every app that uses `sub_activate` (admin activation)
+  must deploy `sub_013_subscription_orders.pgsql` too, even without the webhook:** the updated `sub_activate` reads
+  that table when it restarts a subscription.
+- Subscribe the webhook to `payment.captured` and/or `order.paid`, plus `refund.processed`, `payment.dispute.lost`
+  (and optionally `payment.dispute.created`, which only alerts).
+- Refunds/disputes of payments recorded before the upgrade have no period ledger: they are quarantined for a human
+  instead of changing access.
+- `sub_reverse_order_payment` takes a fifth argument, the payment's order id (`payment.order_id`); the route passes
+  it. Webhook ALERT logs now also cover reversals before capture and payments with subscription-looking notes that
+  are not ours: route them to whoever handles payment support.
+- `WebhookQuarantine` now persists in direct/pgandroid DB modes too (it needed a gateway client before).
+
 ## [16.2.1]
 
 PATCH. `composer.lock` is tracked again for reproducible installs and CI (it had been untracked and gitignored since

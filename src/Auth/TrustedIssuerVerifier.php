@@ -184,7 +184,11 @@ class TrustedIssuerVerifier
             }
         }
 
-        return $claims;
+        // Tenant claims (see TenantClaimPolicy): a token accepted through another issuer's JWKS never selects this
+        // API's tenant database; a token of the local issuer does, unless it names another platform.
+        return $entry['kind'] === 'local'
+            ? TenantClaimPolicy::forPlatform($claims)
+            : TenantClaimPolicy::forForeignIssuer($claims);
     }
 
     /**

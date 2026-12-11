@@ -96,21 +96,31 @@ class WebhookQuarantine
         ]);
 
         try {
-            $gw   = Database::getGatewayClient();
-            $prev = $gw->getTenantId();
-            $gw->setTenantId(null);
+            $insert = static fn () => Database::fn('webhook_quarantine_insert', [
+                $platformCode,
+                $source,
+                $eventType,
+                $reason,
+                json_encode(self::redactHeaders($rawHeaders)),
+                json_encode($rawPayload),
+            ]);
 
-            try {
-                Database::fn('webhook_quarantine_insert', [
-                    $platformCode,
-                    $source,
-                    $eventType,
-                    $reason,
-                    json_encode(self::redactHeaders($rawHeaders)),
-                    json_encode($rawPayload),
-                ]);
-            } finally {
-                $gw->setTenantId($prev);
+            // Tenant routing is a gateway-only concept: in direct/pgandroid
+            // mode (and under Database::fake()) there is one database and no
+            // gateway client, so insert straight away instead of failing to
+            // persist at all.
+            if (!Database::isGatewayMode()) {
+                $insert();
+            } else {
+                $gw   = Database::getGatewayClient();
+                $prev = $gw->getTenantId();
+                $gw->setTenantId(null);
+
+                try {
+                    $insert();
+                } finally {
+                    $gw->setTenantId($prev);
+                }
             }
         } catch (\Throwable $e) {
             // The quarantine INSERT itself failing must not be silent —

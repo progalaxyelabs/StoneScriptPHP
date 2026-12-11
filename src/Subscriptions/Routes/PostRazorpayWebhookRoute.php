@@ -9,8 +9,9 @@ use StoneScriptPHP\ApiResponse;
 use StoneScriptPHP\Billing\Dto\WebhookRequest;
 use StoneScriptPHP\Billing\Exceptions\SignatureVerificationException;
 use StoneScriptPHP\Billing\Exceptions\WebhookException;
-use StoneScriptPHP\Database;
+use StoneScriptPHP\Persistence\LogSanitizer;
 use StoneScriptPHP\Subscriptions\SubscriptionConfig;
+use StoneScriptPHP\Subscriptions\SubscriptionDb;
 use StoneScriptPHP\Webhooks\WebhookQuarantine;
 
 /**
@@ -28,33 +29,39 @@ use StoneScriptPHP\Webhooks\WebhookQuarantine;
  * hand-rolled driver implementing this interface directly — and passes it
  * via `SubscriptionRoutes::register($router, ['payment_provider' =>
  * $driver, ...])`, which flows through `SubscriptionConfig::$paymentProvider`
- * to this route. This is the ports-and-adapters direction: the framework
- * defines the port (`Billing\Contracts\PaymentProvider`), an
- * app-owned driver/adapter satisfies it, the CONSUMING APP wires the two
- * together — the framework itself depends on no concrete payment package,
- * and no payment package depends on the framework. Before v9.17.2 this
- * route directly instantiated a payment package's driver class, which was
- * the same backwards-dependency defect `Billing\Contracts\PaymentContract`
- * had.
+ * to this route.
  *
- * matches payment to a tenant subscription by owner_email, and
- * auto-activates.
+ * PAYMENT BINDING (16.2.2+). A valid signature only proves Razorpay sent the
+ * event. Everything in a payment that the payer can set in the browser
+ * (checkout notes, e-mail, contact) is untrusted. So:
  *
- * NOT routed through `StoneScriptPHP\Billing\CollectionOrchestrator`,
- * even though that seam exists elsewhere in this framework — a deliberate
- * call, not an oversight. This module's `sub_*` domain identifies a
- * payment's owner by e-mail (`sub_find_by_email`), not by an
- * `invoiceRef` an order was tagged with at creation
- * time — this route never creates the order in the first place (order
- * creation happens outside this framework module, in the consuming app),
- * so no `notes.invoice_ref` is ever set for `CollectionOrchestrator` to
- * extract. Forcing this through `InvoiceSource`/the orchestrator would
- * either (a) silently no-op on every real webhook (invoiceRef always
- * null → the orchestrator throws), or (b) require inventing an
- * email-as-invoiceRef business mapping inside PHP glue, which is worse
- * than the status quo, not better. An injected `PaymentProvider` is used
- * for what it actually offers here — shared, tested signature
- * verification + canonical event dispatch — and nothing more is forced.
+ *   - A payment grants access ONLY through the server-side order record
+ *     (table subscription_orders) that SubscriptionCheckout::createOrder()
+ *     wrote when it created the order. The payment is resolved by its
+ *     `order_id`; tenant, plan, price, currency and duration all come from
+ *     that record (SQL: sub_apply_order_payment). Payment notes and the payer
+ *     e-mail are never read.
+ *   - The payment must be captured, in the order's currency and for the
+ *     order's exact amount. One order buys one period: a second payment on an
+ *     already-paid order grants nothing.
+ *   - payment.captured and order.paid are both handled, in either order;
+ *     the second one is an idempotent no-op.
+ *   - A payment with no order record (an invoice, another product, a payment
+ *     link on the same account) is not a subscription payment: it is ignored
+ *     and logged, not quarantined.
+ *   - refund.processed / payment.dispute.lost take away ONLY the unused part
+ *     of the period the reversed payment bought (SQL:
+ *     sub_reverse_order_payment). Partial refunds are recorded and leave
+ *     access unchanged; a lost dispute is always a full reversal. A reversal
+ *     that arrives BEFORE its capture was applied blocks the payment's order,
+ *     so the late capture is refused (order_reversed) and quarantined.
+ *     Reversals of payments that are not ours are ignored.
+ *   - A payment that is not ours but carries subscription-looking checkout
+ *     notes raises an alert for a human (the notes never grant anything).
+ *   - Our own payments that cannot be applied automatically (amount or
+ *     currency mismatch, a duplicate payment on a paid order, a reversal of a
+ *     payment recorded before the order ledger existed, a database error) are
+ *     quarantined via WebhookQuarantine for a human.
  *
  * Public endpoint (no JWT) — verified by Razorpay's signature via the
  * injected provider. Processes locally — no curl forwarding.
@@ -75,6 +82,7 @@ class PostRazorpayWebhookRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         $rawBody = file_get_contents('php://input');
+        $rawBody = is_string($rawBody) ? $rawBody : '';
         $signature = $_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '';
 
         $webhookSecret = $this->config->razorpayWebhookSecret ?? '';
@@ -106,15 +114,13 @@ class PostRazorpayWebhookRoute implements IRouteHandler
         try {
             $event = $driver->handleWebhook(new WebhookRequest($rawBody, $signature));
         } catch (SignatureVerificationException $e) {
-            log_error('[Razorpay Webhook] Signature verification FAILED: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+            log_error('[Razorpay Webhook] Signature verification FAILED: ' . LogSanitizer::describe($e));
             return res_error(empty($signature) ? 'Missing signature' : 'Invalid signature', 400);
         } catch (WebhookException $e) {
-            // The driver verifies the signature BEFORE parsing JSON (same
-            // ordering the old inline code used), so reaching here means the
-            // signature was genuinely verified and the body is what's
-            // malformed — a genuinely malformed envelope from an otherwise-
-            // authentic sender, not a spoofed request. Quarantine rather
-            // than drop: never lose a signed payment event.
+            // The driver verifies the signature BEFORE parsing JSON, so
+            // reaching here means the signature was genuinely verified and
+            // the body is what's malformed. Quarantine rather than drop:
+            // never lose a signed payment event.
             WebhookQuarantine::quarantine(
                 $this->config->platformCode ?? '',
                 'razorpay',
@@ -129,18 +135,32 @@ class PostRazorpayWebhookRoute implements IRouteHandler
 
         log_error("[Razorpay Webhook] Event: {$event->providerEvent}");
 
-        if ($event->isPaymentCaptured()) {
-            // handlePaymentCaptured() expects the FULL decoded webhook
-            // envelope (unchanged signature/shape) — $event->raw is exactly
-            // that (WebhookEvent::$payload is the narrower payment.entity
-            // projection; $raw is the whole body, same as the old $payload
-            // local variable this call site used to pass).
-            $this->handlePaymentCaptured($event->raw);
-        } else {
-            log_error("[Razorpay Webhook] Ignoring event: {$event->providerEvent}");
-        }
+        $this->dispatch($event->isPaymentCaptured() ? 'payment.captured' : $event->providerEvent, $event->raw);
 
         return res_ok(['status' => 'received']);
+    }
+
+    /**
+     * Route one signature-verified event (the FULL decoded webhook envelope)
+     * to its handler.
+     */
+    private function dispatch(string $eventName, array $payload): void
+    {
+        switch ($eventName) {
+            case 'payment.captured':
+            case 'order.paid':
+                $this->handlePayment($eventName, $payload);
+                return;
+            case 'refund.processed':
+                $this->handleRefundProcessed($payload);
+                return;
+            case 'payment.dispute.created':
+            case 'payment.dispute.lost':
+                $this->handleDispute($eventName, $payload);
+                return;
+            default:
+                log_error("[Razorpay Webhook] Ignoring event: {$eventName}");
+        }
     }
 
     /**
@@ -156,147 +176,273 @@ class PostRazorpayWebhookRoute implements IRouteHandler
         return [];
     }
 
-    private function handlePaymentCaptured(array $payload): void
+    /**
+     * payment.captured / order.paid — apply the payment to the subscription
+     * order the SERVER recorded for its order_id, or ignore it.
+     */
+    private function handlePayment(string $eventName, array $payload): void
     {
         $payment = $payload['payload']['payment']['entity'] ?? [];
+        $payment = is_array($payment) ? $payment : [];
 
-        // CONTRACT CHECK — a payment.captured event whose `entity` is missing
-        // the fields this handler NEEDS to act correctly is exactly the case
-        // WebhookQuarantine exists for: this is a payment path, so silently
-        // proceeding with defaulted/guessed values (the old `?? 'unknown'` /
-        // `?? 0` behavior) risked activating the wrong subscription or losing
-        // the ability to ever reconcile the payment. Quarantine instead of
-        // silently-absorbing.
-        $paymentId = $payment['id'] ?? null;
-        $amountPaise = $payment['amount'] ?? null;
-        $email = isset($payment['email']) ? strtolower(trim((string) $payment['email'])) : '';
+        $paymentId = is_string($payment['id'] ?? null) ? trim($payment['id']) : '';
+        $orderId = is_string($payment['order_id'] ?? null) ? trim($payment['order_id']) : '';
 
-        if (!is_string($paymentId) || $paymentId === '' || !is_int($amountPaise) || $email === '') {
-            WebhookQuarantine::quarantine(
-                $this->config->platformCode ?? '',
-                'razorpay',
-                'payment.captured',
-                'payment.captured entity missing required id/amount/email field(s) — refusing to guess',
-                $this->requestHeaders(),
-                $payload
-            );
+        if ($paymentId === '' || $orderId === '') {
+            // Without both ids it cannot be tied to an order we created.
+            log_error("[Razorpay Webhook] {$eventName} ignored: payment has no id or no order_id, so it is not a subscription order payment");
             return;
         }
 
-        $amountCents = $amountPaise; // Razorpay sends in paise = cents for INR
-        $phone = $this->normalizePhone((string) ($payment['contact'] ?? ''));
-        $method = (string) ($payment['method'] ?? '');
+        // order.paid also carries the order entity: it must be the payment's own order.
+        $order = $payload['payload']['order']['entity'] ?? null;
+        if (is_array($order) && isset($order['id']) && $order['id'] !== $orderId) {
+            $this->quarantine($eventName, "Signed {$eventName} pairs payment {$paymentId} (order {$orderId}) with a different order entity — NOT applied", $payload);
+            return;
+        }
 
-        log_error("[Razorpay Webhook] Payment captured: payment="  . \StoneScriptPHP\Persistence\LogSanitizer::ref($paymentId) . ", amount_paise={$amountPaise}");
+        $amount = is_int($payment['amount'] ?? null) ? $payment['amount'] : null;
+        $currency = is_string($payment['currency'] ?? null) ? strtoupper(trim($payment['currency'])) : null;
+        $status = is_string($payment['status'] ?? null) ? $payment['status'] : null;
+        $method = is_string($payment['method'] ?? null) ? $payment['method'] : '';
+        $platformCode = $this->config->platformCode ?? '';
+        $ref = LogSanitizer::ref($paymentId);
 
         try {
-            $gw = Database::getGatewayClient();
-            $prev = $gw->getTenantId();
-            $gw->setTenantId(null);
+            $result = SubscriptionDb::onMain(fn () => SubscriptionDb::callJson('sub_apply_order_payment', [
+                $platformCode,
+                $orderId,
+                $paymentId,
+                $status,
+                $amount,
+                $currency,
+                $method,
+                json_encode($payload),
+            ]));
+        } catch (\Throwable $e) {
+            log_error("[Razorpay Webhook] Error applying payment {$ref}: " . LogSanitizer::describe($e));
+            $this->quarantine($eventName, "Payment {$paymentId} (order {$orderId}) could not be applied (" . get_class($e) . ') — MANUAL REVIEW NEEDED', $payload);
+            return;
+        }
 
-            try {
-                // Find subscription by email
-                $result = Database::fn('sub_find_by_email', [$email]);
-                $row = $result[0] ?? null;
-                if (is_object($row)) {
-                    $row = (array) $row;
-                }
-                if (isset($row['sub_find_by_email'])) {
-                    $sub = is_string($row['sub_find_by_email'])
-                        ? json_decode($row['sub_find_by_email'], true)
-                        : $row['sub_find_by_email'];
-                } else {
-                    $sub = $row;
-                }
-
-                if (!$sub || empty($sub['tenant_id'])) {
-                    // A real, signature-verified payment we cannot attribute to any
-                    // tenant is a billing-critical event, not a routine log line —
-                    // quarantine it so it surfaces for manual reconciliation instead
-                    // of being buried in application logs (this is the exact
-                    // "silently-absorbs" anti-pattern WebhookQuarantine exists to end).
-                    WebhookQuarantine::quarantine(
-                        $this->config->platformCode ?? '',
-                        'razorpay',
-                        'payment.captured',
-                        "Verified payment {$paymentId} has no matching subscription for email={$email} — MANUAL ACTIVATION NEEDED",
-                        $this->requestHeaders(),
-                        $payload
-                    );
-                    return;
-                }
-
-                // Get the annual plan for this platform
-                $planResult = Database::fn('sub_get_plan', [$sub['platform_code'], 'annual']);
-                $planRow = $planResult[0] ?? null;
-                if (is_object($planRow)) {
-                    $planRow = (array) $planRow;
-                }
-                if (isset($planRow['sub_get_plan'])) {
-                    $plan = is_string($planRow['sub_get_plan'])
-                        ? json_decode($planRow['sub_get_plan'], true)
-                        : $planRow['sub_get_plan'];
-                } else {
-                    $plan = $planRow;
-                }
-
-                $durationDays = $plan['duration_days'] ?? 365;
-
-                $activateResult = Database::fn('sub_activate', [
-                    $sub['platform_code'],
-                    $sub['tenant_id'],
-                    'annual',
-                    $durationDays,
-                    $paymentId,
-                    $email,
-                    $phone,
-                    $amountCents,
-                    $method,
-                    json_encode($payload),
+        $outcome = (string) ($result['result'] ?? '');
+        $tenantRef = LogSanitizer::ref((string) ($result['tenant_id'] ?? ''));
+        switch ($outcome) {
+            case 'not_our_order':
+                log_error("[Razorpay Webhook] {$eventName} ignored: payment={$ref} is not for a subscription order of this platform");
+                $this->alertIfSubscriptionLooking($eventName, $payload, $ref);
+                return;
+            case 'applied':
+                log_error("[Razorpay Webhook] Subscription ACTIVATED: platform={$platformCode}, tenant={$tenantRef}, plan=" . ($result['plan_code'] ?? '') . ", payment={$ref}");
+                return;
+            case 'already_applied':
+                log_error("[Razorpay Webhook] Payment already applied (idempotent no-op): tenant={$tenantRef}, payment={$ref}");
+                return;
+            case 'payment_already_recorded':
+                log_alert("[Razorpay Webhook] Payment {$ref} was already recorded by another path; order linked, no second period granted", [
+                    'platform_code' => $platformCode,
+                    'event' => $eventName,
                 ]);
-
-                // 2026-09-21 (independent code review): previously logged
-                // "ACTIVATED" unconditionally regardless of what
-                // sub_activate() actually did, making a genuine first-time
-                // activation indistinguishable from a no-op idempotent
-                // replay in the logs — exactly the two outcomes this
-                // fix needs to be distinguishable for production triage.
-                $activateRow = $activateResult[0] ?? null;
-                if (is_object($activateRow)) {
-                    $activateRow = (array) $activateRow;
-                }
-                $activateData = isset($activateRow['sub_activate'])
-                    ? (is_string($activateRow['sub_activate']) ? json_decode($activateRow['sub_activate'], true) : $activateRow['sub_activate'])
-                    : $activateRow;
-                $alreadyApplied = $activateData['already_applied'] ?? false;
-
-                if ($alreadyApplied) {
-                    log_error("[Razorpay Webhook] Payment already applied (idempotent no-op replay): platform={$sub['platform_code']}, tenant=" . \StoneScriptPHP\Persistence\LogSanitizer::ref($sub['tenant_id']) . ", payment=" . \StoneScriptPHP\Persistence\LogSanitizer::ref($paymentId));
-                } else {
-                    log_error("[Razorpay Webhook] Subscription ACTIVATED: platform={$sub['platform_code']}, tenant=" . \StoneScriptPHP\Persistence\LogSanitizer::ref($sub['tenant_id']) . ", payment=" . \StoneScriptPHP\Persistence\LogSanitizer::ref($paymentId));
-                }
-            } finally {
-                $gw->setTenantId($prev);
-            }
-        } catch (\Exception $e) {
-            log_error("[Razorpay Webhook] Error processing payment " . \StoneScriptPHP\Persistence\LogSanitizer::ref($paymentId) . ": " . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+                return;
+            default:
+                // not_captured / currency_mismatch / amount_mismatch / order_already_paid /
+                // order_reversed (a refund or lost dispute arrived before this capture) / unknown
+                $this->quarantine(
+                    $eventName,
+                    "Payment {$paymentId} for subscription order {$orderId} was NOT applied ({$outcome}): "
+                    . json_encode($result) . ' — MANUAL REVIEW NEEDED',
+                    $payload
+                );
         }
     }
 
     /**
-     * Normalize Indian phone numbers to E.164 format (+91XXXXXXXXXX).
+     * A payment that is not for a recorded subscription order but whose notes
+     * look like a subscription checkout (tenant_id / plan_code, or this
+     * platform's code) usually means an app still creates its checkout orders
+     * without SubscriptionCheckout: the customer paid and got nothing. Tell a
+     * human. The notes are read ONLY to decide whether to alert; nothing is
+     * granted from them and their values are not logged.
      */
-    private function normalizePhone(string $phone): string
+    private function alertIfSubscriptionLooking(string $eventName, array $payload, string $ref): void
     {
-        $digits = preg_replace('/\D/', '', $phone);
-
-        if (strlen($digits) === 10) {
-            return '+91' . $digits;
+        $platformCode = $this->config->platformCode ?? '';
+        $matched = [];
+        foreach (['payment', 'order'] as $entity) {
+            $notes = $payload['payload'][$entity]['entity']['notes'] ?? null;
+            if (!is_array($notes)) {
+                continue;
+            }
+            // Not a subscription checkout at all: an invoice collection payment (its notes carry
+            // invoice_ref and tenant_id), or a payment that belongs to another platform sharing the
+            // same Razorpay account. Alerting on those would tell a human to grant a plan nobody bought.
+            if (is_scalar($notes['invoice_ref'] ?? null) && trim((string) $notes['invoice_ref']) !== '') {
+                return;
+            }
+            $notePlatform = is_scalar($notes['platform_code'] ?? null) ? trim((string) $notes['platform_code']) : '';
+            if ($notePlatform !== '' && $notePlatform !== $platformCode) {
+                return;
+            }
+            foreach (['tenant_id', 'plan_code'] as $key) {
+                if (is_scalar($notes[$key] ?? null) && trim((string) $notes[$key]) !== '') {
+                    $matched[$entity . '.notes.' . $key] = true;
+                }
+            }
+            if ($platformCode !== '' && ($notes['platform_code'] ?? null) === $platformCode) {
+                $matched[$entity . '.notes.platform_code'] = true;
+            }
         }
-        if (strlen($digits) === 12 && str_starts_with($digits, '91')) {
-            return '+' . $digits;
+        if ($matched === []) {
+            return;
         }
 
-        return str_starts_with($phone, '+') ? $phone : '+' . $digits;
+        log_alert("[Razorpay Webhook] {$eventName}: payment {$ref} carries subscription checkout notes but its order was not "
+            . 'recorded by SubscriptionCheckout, so NO subscription time was granted. If a customer paid for a plan, '
+            . 'check the app\'s checkout and grant it by hand.', [
+            'platform_code' => $platformCode,
+            'event' => $eventName,
+            'matched_notes' => implode(',', array_keys($matched)),
+        ]);
+    }
+
+    /**
+     * refund.processed — take away the time the refunded payment bought
+     * (full refund) or record a partial refund (access unchanged).
+     */
+    private function handleRefundProcessed(array $payload): void
+    {
+        $refund = $payload['payload']['refund']['entity'] ?? [];
+        $payment = $payload['payload']['payment']['entity'] ?? [];
+        $refund = is_array($refund) ? $refund : [];
+        $payment = is_array($payment) ? $payment : [];
+
+        $paymentId = $refund['payment_id'] ?? ($payment['id'] ?? null);
+        if (!is_string($paymentId) || $paymentId === '') {
+            log_error('[Razorpay Webhook] refund.processed ignored: no payment id');
+            return;
+        }
+
+        // Cumulative amount refunded on the payment (replays never double count).
+        $total = null;
+        if (is_int($payment['amount_refunded'] ?? null)) {
+            $total = $payment['amount_refunded'];
+        }
+        if (is_int($refund['amount'] ?? null)) {
+            $total = max($total ?? 0, $refund['amount']);
+        }
+        if (($payment['refund_status'] ?? null) === 'full' && is_int($payment['amount'] ?? null)) {
+            $total = max($total ?? 0, $payment['amount']);
+        }
+
+        $this->reversePayment('refund.processed', $paymentId, 'refunded', $total, $payload);
+    }
+
+    /**
+     * payment.dispute.lost — take away the time the disputed payment bought.
+     * An opened dispute only alerts (it can still be won), and only for a
+     * payment of ours.
+     */
+    private function handleDispute(string $providerEvent, array $payload): void
+    {
+        $dispute = $payload['payload']['dispute']['entity'] ?? [];
+        $payment = $payload['payload']['payment']['entity'] ?? [];
+        $dispute = is_array($dispute) ? $dispute : [];
+        $payment = is_array($payment) ? $payment : [];
+        $paymentId = $dispute['payment_id'] ?? ($payment['id'] ?? null);
+
+        if (!is_string($paymentId) || $paymentId === '') {
+            log_error("[Razorpay Webhook] {$providerEvent} ignored: no payment id");
+            return;
+        }
+
+        if ($providerEvent === 'payment.dispute.lost') {
+            // A lost dispute is a FULL reversal of the payment: the SQL takes
+            // the whole order amount and ignores this figure (informational).
+            $total = is_int($dispute['amount'] ?? null) ? $dispute['amount']
+                : (is_int($payment['amount'] ?? null) ? $payment['amount'] : null);
+            $this->reversePayment($providerEvent, $paymentId, 'chargeback', $total, $payload);
+            return;
+        }
+
+        log_alert("[Razorpay Webhook] {$providerEvent} for payment " . LogSanitizer::ref($paymentId) . ' — access unchanged unless the dispute is lost', [
+            'platform_code' => $this->config->platformCode ?? '',
+            'event' => $providerEvent,
+        ]);
+    }
+
+    private function reversePayment(string $event, string $paymentId, string $kind, ?int $total, array $payload): void
+    {
+        $platformCode = $this->config->platformCode ?? '';
+        $ref = LogSanitizer::ref($paymentId);
+
+        // The payment's order id, so a reversal that arrives before its
+        // capture can still block that order (the SQL uses it only when the
+        // payment is not linked to an order yet). Only the payment entity of
+        // the same payment counts.
+        $payment = $payload['payload']['payment']['entity'] ?? null;
+        $orderId = null;
+        if (is_array($payment) && ($payment['id'] ?? null) === $paymentId
+            && is_string($payment['order_id'] ?? null) && trim($payment['order_id']) !== '') {
+            $orderId = trim($payment['order_id']);
+        }
+
+        try {
+            $result = SubscriptionDb::onMain(fn () => SubscriptionDb::callJson(
+                'sub_reverse_order_payment',
+                [$platformCode, $paymentId, $kind, $total, $orderId]
+            ));
+        } catch (\Throwable $e) {
+            log_error("[Razorpay Webhook] Error reversing payment {$ref}: " . LogSanitizer::describe($e));
+            $this->quarantine($event, "Payment {$paymentId} reversal ({$kind}) could not be applied (" . get_class($e) . ') — MANUAL REVIEW NEEDED', $payload);
+            return;
+        }
+
+        $outcome = (string) ($result['result'] ?? '');
+        $context = ['platform_code' => $platformCode, 'event' => $event, 'kind' => $kind];
+        switch ($outcome) {
+            case 'not_ours':
+                log_error("[Razorpay Webhook] {$event} ignored: payment={$ref} is not a subscription payment of this platform");
+                return;
+            case 'already_applied':
+                log_error("[Razorpay Webhook] Reversal already applied (idempotent no-op): payment={$ref}, kind={$kind}");
+                return;
+            case 'reversed_before_capture':
+                log_alert("[Razorpay Webhook] Payment {$ref} was reversed ({$kind}) BEFORE its capture was applied: "
+                    . 'its subscription order is blocked and will never grant time', $context);
+                return;
+            case 'other_payment':
+                log_alert("[Razorpay Webhook] Payment {$ref} was reversed ({$kind}); its subscription order was paid by "
+                    . 'another payment, so this one granted nothing and access is unchanged', $context);
+                return;
+            case 'partial':
+                log_alert("[Razorpay Webhook] Payment {$ref} PARTIALLY reversed ("
+                    . ($result['amount_reversed_cents'] ?? '?') . '/' . ($result['amount_cents'] ?? '?')
+                    . ') — subscription access unchanged', $context);
+                return;
+            case 'reversed':
+                log_alert("[Razorpay Webhook] Payment {$ref} reversed ({$kind}): removed "
+                    . (int) ($result['removed_seconds'] ?? 0) . 's of paid time; subscription now '
+                    . ($result['status'] ?? '?') . ' until ' . ($result['expires_at'] ?? '?'), $context);
+                return;
+            default:
+                // no_ledger / unknown_amount / unknown: ours, needs a human
+                $this->quarantine(
+                    $event,
+                    "Subscription payment {$paymentId} was reversed ({$kind}) but its paid time could not be adjusted automatically ({$outcome}) — MANUAL REVIEW NEEDED",
+                    $payload
+                );
+        }
+    }
+
+    private function quarantine(?string $eventType, string $reason, array $payload): void
+    {
+        WebhookQuarantine::quarantine(
+            $this->config->platformCode ?? '',
+            'razorpay',
+            $eventType,
+            $reason,
+            $this->requestHeaders(),
+            $payload
+        );
     }
 }

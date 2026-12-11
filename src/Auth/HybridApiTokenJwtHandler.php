@@ -125,9 +125,7 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
         // every key is rejected (false) and logged once by the verifier that owned it.
         $peekedIssuer = $this->peekIssuer($jwt);
         if (!empty($platformIssuer) && $peekedIssuer !== null && $peekedIssuer !== $platformIssuer) {
-            return $this->authServiceHandler instanceof StrictTokenVerifier
-                ? $this->authServiceHandler->verifyTokenStrict($jwt)
-                : $this->authServiceHandler->verifyToken($jwt);
+            return $this->verifyAuthServiceToken($jwt);
         }
 
         try {
@@ -141,7 +139,8 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
             $claims = false;
         }
         if ($claims !== false) {
-            return $claims;
+            // This API's own token: it may route by its tenant, unless it names another platform.
+            return TenantClaimPolicy::forPlatform($claims);
         }
 
         // An EXPIRED (or otherwise RSA-rejected) platform API token
@@ -159,9 +158,22 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
         }
 
         // Fall back to JWKS (auth tokens from the auth service).
-        return $this->authServiceHandler instanceof StrictTokenVerifier
+        return $this->verifyAuthServiceToken($jwt);
+    }
+
+    /**
+     * Verify an auth-service token through JWKS. Its tenant claims are removed
+     * ({@see TenantClaimPolicy::forForeignIssuer()}): only a token this API signed after its own membership check
+     * (token exchange) may choose the tenant database of a request.
+     *
+     * @throws TokenVerifierUnavailableException
+     */
+    private function verifyAuthServiceToken(string $jwt): array|false
+    {
+        $claims = $this->authServiceHandler instanceof StrictTokenVerifier
             ? $this->authServiceHandler->verifyTokenStrict($jwt)
             : $this->authServiceHandler->verifyToken($jwt);
+        return is_array($claims) ? TenantClaimPolicy::forForeignIssuer($claims) : $claims;
     }
 
     /**

@@ -203,7 +203,11 @@ class ExternalAuthConfig
             );
         }
         $this->authIssuer = $resolvedIssuer;
-        $this->platformCode = $options['platform_code'] ?? ($env->PLATFORM_CODE ?? '');
+        // Normalised once here: every token this API mints (exchange, provision, select-tenant) carries this
+        // string, and TenantClaimPolicy / PlatformCodeGuard compare with the same normalised value.
+        $this->platformCode = \StoneScriptPHP\Auth\TenantClaimPolicy::normalizePlatformCode(
+            $options['platform_code'] ?? ($env->PLATFORM_CODE ?? '')
+        );
 
         // Registration config
         $registration = $options['registration'] ?? [];

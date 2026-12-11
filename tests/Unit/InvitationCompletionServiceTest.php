@@ -186,31 +186,113 @@ class InvitationCompletionServiceTest extends TestCase
         $this->assertSame('Bearer', $result['token_type']);
     }
 
-    public function test_complete_falls_back_to_auth_returned_token_when_api_token_signing_not_configured(): void
+    public function test_minted_api_token_carries_tenant_and_this_platforms_code(): void
     {
         $repository = $this->createMock(InvitationRepositoryInterface::class);
         $repository->method('findByTokenHash')->willReturn($this->makeInvitation());
-
-        $tokenExchange = $this->createMock(TokenExchangeService::class);
-        $tokenExchange->method('validateIdentityToken')->willReturn($this->authClaims());
-
+        $tokenExchangeMock = $this->getMockBuilder(TokenExchangeService::class)
+            ->onlyMethods(['validateIdentityToken'])
+            ->getMock();
+        $tokenExchangeMock->method('validateIdentityToken')->willReturn($this->authClaims());
         $authClient = $this->createMock(ExternalAuthServiceClient::class);
-        $authClient->method('createMembershipForInvite')->willReturn(['access_token' => 'fallback-token']);
+        $authClient->method('createMembershipForInvite')->willReturn(['membership_id' => 'mem-1']);
 
-        $service = new InvitationCompletionService($tokenExchange, $authClient);
-
-        $result = $service->complete(
+        $result = (new InvitationCompletionService($tokenExchangeMock, $authClient))->complete(
             'raw-token',
             'auth-token',
             $repository,
             fn(InvitationRecord $inv) => $inv->role,
             fn(InvitationRecord $inv, array $claims, string $role) => ['tenant_id' => 'tenant-1'],
             $this->authConfig(),
-            ['platform_secret' => 'secret-123', 'card' => true, 'platform_code' => 'testapp'] // no signing_private_key_path
+            [
+                'platform_secret' => 'secret-123',
+                'platform_code' => 'testapp',
+                'card' => true,
+                'signing_private_key_path' => $this->privateKeyPath,
+                'signing_issuer' => 'https://api.testapp.in',
+            ]
         );
 
-        $this->assertSame('card', $result['mode']);
-        $this->assertSame('fallback-token', $result['access_token']);
+        $publicPem = openssl_pkey_get_details(openssl_pkey_get_private((string) file_get_contents($this->privateKeyPath)))['key'];
+        $claims = (array) \Firebase\JWT\JWT::decode($result['access_token'], new \Firebase\JWT\Key($publicPem, 'RS256'));
+        $this->assertSame('testapp', $claims['platform_code'] ?? null, 'the API token is bound to this platform');
+        $this->assertSame('tenant-1', $claims['tenant_id']);
+        $this->assertSame('identity-123', $claims['sub']);
+        $this->assertSame('https://api.testapp.in', $claims['iss']);
+    }
+
+    /** @return array<string, array{0: array<string, mixed>}> */
+    public static function unsignablePlatformConfigs(): array
+    {
+        return [
+            'no signing key configured' => [[]],
+            'signing key unreadable'    => [['signing_private_key_path' => '/nonexistent/private.pem', 'signing_issuer' => 'https://api.testapp.in']],
+        ];
+    }
+
+    /** @param array<string, mixed> $signing */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unsignablePlatformConfigs')]
+    public function test_complete_refuses_with_api_token_unavailable_and_never_relays_the_identity_token(array $signing): void
+    {
+        $repository = $this->createMock(InvitationRepositoryInterface::class);
+        $repository->method('findByTokenHash')->willReturn($this->makeInvitation());
+        // The invitation must stay pending so the invitee can retry once signing works.
+        $repository->expects($this->never())->method('markAccepted');
+
+        // Partial mock: exchangeApiToken() runs for real, so a configured but unreadable key really fails to sign.
+        $tokenExchange = $this->getMockBuilder(TokenExchangeService::class)
+            ->onlyMethods(['validateIdentityToken'])
+            ->getMock();
+        $tokenExchange->method('validateIdentityToken')->willReturn($this->authClaims());
+
+        $authClient = $this->createMock(ExternalAuthServiceClient::class);
+        // auth returns an identity token: it carries no tenant on this API and must never be handed out.
+        $authClient->method('createMembershipForInvite')->willReturn(['access_token' => 'identity-token-from-auth']);
+
+        $service = new InvitationCompletionService($tokenExchange, $authClient);
+
+        try {
+            $service->complete(
+                'raw-token',
+                'auth-token',
+                $repository,
+                fn(InvitationRecord $inv) => $inv->role,
+                fn(InvitationRecord $inv, array $claims, string $role) => ['tenant_id' => 'tenant-1'],
+                $this->authConfig(),
+                ['platform_secret' => 'secret-123', 'card' => true, 'platform_code' => 'testapp'] + $signing
+            );
+            $this->fail('expected api_token_unavailable');
+        } catch (InvitationException $e) {
+            $this->assertSame(InvitationException::API_TOKEN_UNAVAILABLE, $e->getErrorCode());
+            $this->assertSame('api_token_unavailable', $e->getErrorCode());
+            $this->assertSame(500, $e->getHttpStatusCode());
+            $this->assertStringNotContainsString('identity-token-from-auth', json_encode($e->toArray()));
+        }
+    }
+
+    public function test_passthrough_mode_still_returns_the_identity_token_without_a_signing_key(): void
+    {
+        // card=false (T3) is the documented passthrough contract: identity token + explicit tenant_id.
+        $repository = $this->createMock(InvitationRepositoryInterface::class);
+        $repository->method('findByTokenHash')->willReturn($this->makeInvitation());
+        $repository->expects($this->once())->method('markAccepted');
+        $tokenExchange = $this->createMock(TokenExchangeService::class);
+        $tokenExchange->method('validateIdentityToken')->willReturn($this->authClaims());
+        $authClient = $this->createMock(ExternalAuthServiceClient::class);
+        $authClient->method('createMembershipForInvite')->willReturn(['access_token' => 'identity-token-from-auth']);
+
+        $result = (new InvitationCompletionService($tokenExchange, $authClient))->complete(
+            'raw-token',
+            'auth-token',
+            $repository,
+            fn(InvitationRecord $inv) => $inv->role,
+            fn(InvitationRecord $inv, array $claims, string $role) => ['tenant_id' => 'tenant-1'],
+            $this->authConfig(),
+            ['platform_secret' => 'secret-123', 'card' => false, 'platform_code' => 'testapp']
+        );
+
+        $this->assertSame('passthrough', $result['mode']);
+        $this->assertSame('tenant-1', $result['tenant_id']);
     }
 
     // ── Taxonomy failures ────────────────────────────────────────────

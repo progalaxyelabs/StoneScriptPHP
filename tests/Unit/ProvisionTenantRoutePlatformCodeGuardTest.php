@@ -72,12 +72,30 @@ final class ProvisionTenantRoutePlatformCodeGuardTest extends TestCase
         }
     }
 
+    private static string $signingKeyPath = '';
+
+    /** Provision answers only with an API token it signs itself (no fallback to the auth service's token). */
+    public static function setUpBeforeClass(): void
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $pem);
+        self::$signingKeyPath = tempnam(sys_get_temp_dir(), 'ssp-provision-key-');
+        file_put_contents(self::$signingKeyPath, $pem);
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        @unlink(self::$signingKeyPath);
+    }
+
     private function config(string $platformCode = 'testapp'): ExternalAuthConfig
     {
         return new ExternalAuthConfig([
             'provision_tenant' => true,
             'platform_secret'  => 'test-secret',
             'platform_code'    => $platformCode,
+            'signing_private_key_path' => self::$signingKeyPath,
+            'signing_issuer'   => 'https://api.testapp.test',
         ]);
     }
 
@@ -157,6 +175,53 @@ final class ProvisionTenantRoutePlatformCodeGuardTest extends TestCase
         $route->process();
 
         $this->assertNull($client->lastCreateMembershipData, 'no server-to-server membership call on a rejected cross-platform token');
+    }
+
+    public function test_no_api_token_fails_clearly_and_never_relays_the_identity_token(): void
+    {
+        // Without a signing key the route cannot mint this API's token. It used to relay the auth service's
+        // access_token instead: an identity token that selects no tenant on this API.
+        $this->authenticatedUser('testapp');
+        $config = new ExternalAuthConfig([
+            'provision_tenant' => true,
+            'platform_secret'  => 'test-secret',
+            'platform_code'    => 'testapp',
+            'signing_private_key_path' => '',
+        ]);
+        $route = $this->route($config);
+        $route->tenant_name = 'Acme Store';
+        $route->idempotency_key = 'idem-1';
+        $res = $route->process();
+
+        $this->assertSame('error', $res->status);
+        $this->assertSame(500, $res->httpStatusCode);
+        $this->assertSame('api_token_unavailable', $res->data['error'] ?? null);
+        $this->assertArrayNotHasKey('access_token', (array) $res->data);
+        $this->assertStringNotContainsString('fake-access-token', (string) json_encode($res->data));
+    }
+
+    public function test_whitespace_in_platform_code_mints_a_token_this_api_keeps_the_tenant_of(): void
+    {
+        $this->authenticatedUser('testapp');
+        $route = $this->route($this->config("  testapp\t"));
+        $route->tenant_name = 'Acme Store';
+        $route->idempotency_key = 'idem-1';
+        $res = $route->process();
+        $this->assertSame('ok', $res->status);
+
+        $parts = explode('.', (string) $res->data['access_token']);
+        $claims = json_decode(base64_decode(strtr($parts[1], '-_', '+/')), true);
+        $this->assertSame('testapp', $claims['platform_code'], 'minted with the normalised code');
+
+        \StoneScriptPHP\Auth\TenantClaimPolicy::configure(
+            \StoneScriptPHP\Auth\TenantClaimPolicy::resolvePlatformCode(['platform' => ['code' => "  testapp\t"]], null)
+        );
+        try {
+            $kept = \StoneScriptPHP\Auth\TenantClaimPolicy::forPlatform($claims);
+            $this->assertSame($claims['tenant_id'], $kept['tenant_id'] ?? null, 'the minted token keeps its tenant on this API');
+        } finally {
+            \StoneScriptPHP\Auth\TenantClaimPolicy::configure(null);
+        }
     }
 
     public function test_unconfigured_platform_code_refuses_every_token_fail_closed(): void

@@ -9,6 +9,8 @@ use StoneScriptPHP\Subscriptions\Routes\GetSubscriptionStatusRoute;
 use StoneScriptPHP\Subscriptions\Routes\GetSubscriptionPlansRoute;
 use StoneScriptPHP\Subscriptions\Routes\PostAdminActivateRoute;
 use StoneScriptPHP\Subscriptions\Routes\PostRazorpayWebhookRoute;
+use StoneScriptPHP\Subscriptions\Routes\PostSubscriptionOrderRoute;
+use StoneScriptPHP\Subscriptions\Dto\SubscriptionOrderDto;
 use StoneScriptPHP\Subscriptions\Dto\SubscriptionStatusDto;
 use StoneScriptPHP\Subscriptions\Dto\SubscriptionPlanDto;
 use StoneScriptPHP\Subscriptions\Dto\SubscriptionActivateResponseDto;
@@ -118,6 +120,21 @@ class SubscriptionRoutes
         }
 
         // Protected routes (JWT required)
+        if ($config->isEnabled('checkout')) {
+            if ($config->paymentProvider === null) {
+                throw new \InvalidArgumentException(
+                    "SubscriptionRoutes::register(): 'checkout' is enabled but no 'payment_provider' was given."
+                );
+            }
+            $router->post(
+                "$prefix/order",
+                new PostSubscriptionOrderRoute($config),
+                group: 'subscription',
+                response: SubscriptionOrderDto::class,
+            );
+            log_debug("SubscriptionRoutes: Registered POST $prefix/order (protected)");
+        }
+
         if ($config->isEnabled('status')) {
             $router->get(
                 "$prefix/status",
@@ -199,6 +216,7 @@ class SubscriptionRoutes
             'plans'            => $options['plans'] ?? true,
             'razorpay_webhook' => $options['razorpay_webhook'] ?? $hasWebhookSecret,
             'admin_activate'   => $options['admin_activate'] ?? $hasAdminKey,
+            'checkout'         => (bool) ($options['checkout'] ?? false),
         ];
 
         $isEnabled = fn(string $feature) => $features[$feature] ?? false;
@@ -228,6 +246,13 @@ class SubscriptionRoutes
                 'service' => 'infra',
                 'is_public' => true,
                 'response' => SubscriptionActivateResponseDto::class,
+            ];
+        }
+        if ($isEnabled('checkout')) {
+            $routes['POST']["$prefix/order"] = [
+                'handler' => PostSubscriptionOrderRoute::class,
+                'group' => 'subscription',
+                'response' => SubscriptionOrderDto::class,
             ];
         }
         if ($isEnabled('status')) {
@@ -267,6 +292,7 @@ class SubscriptionRoutes
                 $schemaDir . '/tables/sub_010_subscription_plans.pgsql',
                 $schemaDir . '/tables/sub_011_subscriptions.pgsql',
                 $schemaDir . '/tables/sub_012_subscription_payments.pgsql',
+                $schemaDir . '/tables/sub_013_subscription_orders.pgsql',
             ]),
             'functions' => new TypedArray('string', [
                 $schemaDir . '/functions/sub_get_status.pgsql',
@@ -274,6 +300,9 @@ class SubscriptionRoutes
                 $schemaDir . '/functions/sub_list_plans.pgsql',
                 $schemaDir . '/functions/sub_find_by_email.pgsql',
                 $schemaDir . '/functions/sub_get_plan.pgsql',
+                $schemaDir . '/functions/sub_record_order.pgsql',
+                $schemaDir . '/functions/sub_apply_order_payment.pgsql',
+                $schemaDir . '/functions/sub_reverse_order_payment.pgsql',
             ]),
         ];
     }

@@ -30,10 +30,17 @@ class PostRazorpayWebhookRouteQuarantineTest extends TestCase
         Database::clearFakeMode();
     }
 
+    /**
+     * Malformed / unbindable payment.captured envelopes must never throw out
+     * of the route. Since the server-side order binding, a payment without an
+     * id or order_id is simply ignored (it cannot be a subscription order
+     * payment); the binding rules themselves are covered end to end through
+     * process() in PostRazorpayWebhookRoutePaymentBindingTest.
+     */
     private function invokeHandlePaymentCaptured(PostRazorpayWebhookRoute $route, array $payload): void
     {
-        $ref = new \ReflectionMethod($route, 'handlePaymentCaptured');
-        $ref->invoke($route, $payload);
+        $ref = new \ReflectionMethod($route, 'dispatch');
+        $ref->invoke($route, 'payment.captured', $payload);
     }
 
     public function test_missing_payment_id_quarantines_instead_of_defaulting_to_unknown(): void
@@ -61,8 +68,12 @@ class PostRazorpayWebhookRouteQuarantineTest extends TestCase
         ]);
     }
 
-    public function test_missing_email_quarantines(): void
+    public function test_missing_currency_quarantines(): void
     {
+        // Currency is required since the payment-binding fix (the amount is
+        // checked against the plan's price IN the plan's currency). The
+        // payer e-mail is no longer required: it is never used to pick a
+        // subscription (see PostRazorpayWebhookRoutePaymentBindingTest).
         Database::fake([]);
         $config = new SubscriptionConfig(['platform_code' => 'exampleapp', 'razorpay_webhook_secret' => 'whsec_test']);
         $route = new PostRazorpayWebhookRoute($config);
@@ -73,7 +84,8 @@ class PostRazorpayWebhookRouteQuarantineTest extends TestCase
             'payload' => ['payment' => ['entity' => [
                 'id' => 'pay_abc123',
                 'amount' => 418800,
-                // 'email' deliberately missing
+                'email' => 'owner@example.com',
+                // 'currency' deliberately missing
             ]]],
         ]);
     }

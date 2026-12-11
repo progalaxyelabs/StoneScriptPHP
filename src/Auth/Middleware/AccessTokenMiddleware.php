@@ -92,6 +92,8 @@ class AccessTokenMiddleware implements MiddlewareInterface
         if ($claims === null) {
             return $this->deny(401, 'Unauthorized: Invalid or expired token');
         }
+        // A token minted for another platform carries no tenant here (any verifier).
+        $claims = \StoneScriptPHP\Auth\TenantClaimPolicy::forPlatform($claims);
 
         // Strict type: must be an access token.
         if (($claims[TokenClaims::CLAIM_TYPE] ?? null) !== TokenClaims::TYPE_ACCESS) {

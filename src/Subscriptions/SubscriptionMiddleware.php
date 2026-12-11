@@ -87,7 +87,8 @@ class SubscriptionMiddleware implements MiddlewareInterface
 
     /** Exempt (no lookup, no header) defaults per mode. */
     public const DEFAULT_EXEMPT_READ_ONLY = ['/health', '/auth/'];
-    public const DEFAULT_EXEMPT_BLOCK     = ['/health', '/auth/', '/subscription/status', '/account/', '/export'];
+    // '/subscription/order': an expired tenant must still be able to start the renewal payment.
+    public const DEFAULT_EXEMPT_BLOCK     = ['/health', '/auth/', '/subscription/status', '/subscription/order', '/account/', '/export'];
 
     private string $expiredMode;
     private array $exemptPaths;

@@ -81,13 +81,35 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         }
     }
 
+    private static string $signingKeyPath = '';
+
+    /** Provision answers only with an API token it signs itself (no fallback to the auth service's token). */
+    public static function setUpBeforeClass(): void
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $pem);
+        self::$signingKeyPath = tempnam(sys_get_temp_dir(), 'ssp-provision-key-');
+        file_put_contents(self::$signingKeyPath, $pem);
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        @unlink(self::$signingKeyPath);
+    }
+
+    /** @return array<string, string> */
+    private static function signing(): array
+    {
+        return ['signing_private_key_path' => self::$signingKeyPath, 'signing_issuer' => 'https://api.testapp.test'];
+    }
+
     private function config(): ExternalAuthConfig
     {
         return new ExternalAuthConfig([
             'provision_tenant' => true,
             'platform_secret'  => 'test-secret',
             'platform_code'    => 'testapp', // the guard fails closed without a platform code (15.0.0)
-        ]);
+        ] + self::signing());
     }
 
     private function route(FakeExternalAuthServiceClient $client, ?SpyTenantProvisioner $provisioner = null): ProvisionTenantRoute
@@ -106,7 +128,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
             'platform_secret'  => 'test-secret',
             'platform_code'    => 'testapp',
             'before_provision'  => $beforeProvision,
-        ]);
+        ] + self::signing());
         return new ProvisionTenantRoute($client, $config->hooks, $config, $provisioner);
     }
 

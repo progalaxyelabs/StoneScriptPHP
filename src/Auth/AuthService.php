@@ -489,7 +489,8 @@ class CentralizedAuth
             // Decode and verify
             $decoded = JWT::decode($jwt, $jwks);
 
-            return (array) $decoded;
+            // The auth service's JWKS accepted it: another issuer's token never selects a tenant here.
+            return TenantClaimPolicy::forForeignIssuer(TenantClaimPolicy::forPlatform((array) $decoded));
         } catch (\Exception $e) {
             log_error("JWT validation failed: " . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return null;

@@ -175,7 +175,10 @@ BEGIN
             status, raw_payload
         ) VALUES (
             v_sub.id, p_platform_code, p_tenant_id,
-            'razorpay', p_payment_id, p_amount_cents, 'INR',
+            'razorpay', p_payment_id, p_amount_cents,
+            -- The plan's own currency (was the literal 'INR').
+            COALESCE((SELECT sp.currency FROM subscription_plans sp
+                      WHERE sp.platform_code = p_platform_code AND sp.plan_code = p_plan_code), 'INR'),
             p_payer_email, p_payer_phone, p_payment_method,
             'captured', p_raw_payload
         )
@@ -230,6 +233,17 @@ BEGIN
         v_new_expires := v_sub.expires_at + MAKE_INTERVAL(days => p_duration_days);
     ELSE
         v_new_expires := NOW() + MAKE_INTERVAL(days => p_duration_days);
+        -- Same rule as sub_apply_order_payment: the restart replaces expires_at, so earlier paid
+        -- orders' periods end now. A later reversal of one of those payments then removes nothing
+        -- from the time this activation granted.
+        UPDATE subscription_orders
+        SET period_start = LEAST(period_start, NOW()),
+            period_end = LEAST(period_end, NOW()),
+            updated_at = NOW()
+        WHERE platform_code = p_platform_code
+          AND tenant_id = p_tenant_id
+          AND status = 'paid'
+          AND period_end > NOW();
     END IF;
 
     UPDATE subscriptions SET
@@ -238,7 +252,9 @@ BEGIN
         started_at = NOW(),
         expires_at = v_new_expires,
         updated_at = NOW(),
-        owner_email = COALESCE(NULLIF(p_payer_email, ''), owner_email)
+        -- A payer e-mail only fills an EMPTY owner_email; it never replaces
+        -- the owner's address (a payer can type any e-mail at checkout).
+        owner_email = COALESCE(owner_email, NULLIF(p_payer_email, ''))
     WHERE id = v_sub.id
     RETURNING * INTO v_sub;
 

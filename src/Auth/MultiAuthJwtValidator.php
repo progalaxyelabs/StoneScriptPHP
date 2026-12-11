@@ -4,6 +4,7 @@ namespace StoneScriptPHP\Auth;
 
 use Firebase\JWT\JWT;
 use Firebase\JWT\JWK;
+use Firebase\JWT\Key;
 
 /**
  * Multi-Auth JWT Validator
@@ -125,7 +126,7 @@ class MultiAuthJwtValidator
             $claims = (array) $decoded;
             $claims['issuer_type'] = $issuerType;
 
-            return $claims;
+            return $this->applyTenantClaimPolicy($claims, (string) $issuer, $jwt);
         } catch (\Firebase\JWT\ExpiredException $e) {
             log_debug("JWT validation failed: Token expired - " . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return null;
@@ -141,6 +142,54 @@ class MultiAuthJwtValidator
         } catch (\Exception $e) {
             log_error("JWT validation failed: " . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return null;
+        }
+    }
+
+    /**
+     * Tenant claims ({@see TenantClaimPolicy}). Rule 1 (platform) always applies. Every issuer here is verified
+     * through its JWKS, i.e. through keys this API does not hold, so such a token never selects a tenant on this
+     * API (rule 2). The one exception: the token is ALSO verified by this API's own local signing key (an API that
+     * publishes its own JWKS and lists itself). Only that proves this API minted it after its own membership
+     * check. Matching the issuer STRING is not enough: if JWT_ISSUER were configured equal to the auth service's
+     * issuer, every auth-service token would otherwise keep its tenant.
+     *
+     * @param array<string, mixed> $claims
+     * @return array<string, mixed>
+     */
+    private function applyTenantClaimPolicy(array $claims, string $issuer, string $jwt): array
+    {
+        $claims = TenantClaimPolicy::forPlatform($claims);
+        if ($this->isSignedByLocalKey($jwt, $issuer)) {
+            return $claims;
+        }
+        return TenantClaimPolicy::forForeignIssuer($claims);
+    }
+
+    /** True only when this API's own signing key verifies the token and the token names this API as its issuer. */
+    private function isSignedByLocalKey(string $jwt, string $issuer): bool
+    {
+        try {
+            $local = LocalSigningIdentity::current();
+        } catch (\Throwable $e) {
+            return false; // No local signing identity: every issuer is foreign.
+        }
+        $localIssuer = (string) $local->issuer;
+        if ($localIssuer === '' || !hash_equals($localIssuer, $issuer)) {
+            return false;
+        }
+        // From here the token names this API as its issuer, so a failure is worth a warning: a misconfigured
+        // public key would otherwise quietly run every own token without its tenant.
+        try {
+            $pem = $local->publicKeyContents();
+            if (!is_string($pem) || $pem === '' || @openssl_pkey_get_public($pem) === false) {
+                log_warning('Tenant claims stripped: the token names this API as its issuer, but this API\'s public signing key is not readable');
+                return false;
+            }
+            JWT::decode($jwt, new Key($pem, 'RS256'));
+            return true;
+        } catch (\Throwable $e) {
+            log_warning('Tenant claims stripped: the token names this API as its issuer, but this API\'s signing key does not verify it - ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+            return false;
         }
     }
 

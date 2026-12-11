@@ -451,8 +451,7 @@ class InvitationCompletionService
         // idempotent (auth replays on the stable key above; the platform's own
         // membership writer in step 6 is required to be idempotent too), whereas
         // an unusable burnt token is not recoverable in-band at all.
-        $repository->markAccepted($invitation->id, $identityId);
-
+        // Step 9 (API token minting) can fail too, so step 7 runs after it, below.
         $identity = [
             'id'           => $identityId,
             'email'        => $authClaims['email'] ?? $invitation->email,
@@ -463,19 +462,39 @@ class InvitationCompletionService
             'id'   => $membershipData['id'] ?? ($membershipResult['membership_id'] ?? null),
         ]);
 
-        // Step 9: T2 mints a local API token (same pattern as
-        // ProvisionTenantRoute::mintProvisionApiToken()); T3 passes through the
-        // identity token + explicit tenant_id, matching the auth contract's
-        // existing T3 response shape unchanged.
+        // Step 9 (runs BEFORE step 7, for the same retry reason): T2 mints a
+        // local API token (same pattern as ProvisionTenantRoute::mintProvisionApiToken()).
+        // No API token, no session: the auth service's access_token is an identity
+        // token, which since TenantClaimPolicy never selects a tenant on this API, so
+        // it is NOT relayed in its place. The invitation stays pending, so the
+        // invitee can retry once signing works (steps 6 and 8 are idempotent).
+        // T3 passes through the identity token + explicit tenant_id, matching the
+        // auth contract's existing T3 response shape unchanged.
         // NOTE: the 'card' config key and 'mode'=>'card' response value below are
         // preserved as-is — see this method's docblock NOTE for why.
         $wantsApiToken = $platformConfig['card'] ?? true;
+        $apiToken = null;
         if ($wantsApiToken) {
             $apiToken = $this->mintApiToken($identityId, $tenantId, $role, $identity, $platformConfig);
+            if ($apiToken === null || $apiToken === '') {
+                log_error('InvitationCompletionService: member added to tenant ' . $tenantId . ' but no API token '
+                    . 'could be signed (signing_private_key_path / signing_issuer). The invitation stays pending.');
+                throw new InvitationException(
+                    'You were added, but this server could not sign your access token. Try again; if it keeps '
+                    . 'failing, check the API token signing key configuration.',
+                    InvitationException::API_TOKEN_UNAVAILABLE,
+                    500
+                );
+            }
+        }
 
+        // Step 7 (see the ordering note above): mark accepted last.
+        $repository->markAccepted($invitation->id, $identityId);
+
+        if ($wantsApiToken) {
             return [
                 'mode'         => 'card',
-                'access_token' => $apiToken ?? ($membershipResult['access_token'] ?? null),
+                'access_token' => $apiToken,
                 'token_type'   => 'Bearer',
                 'expires_in'   => $platformConfig['ttl'] ?? 3600,
                 'identity'     => $identity,
@@ -542,6 +561,9 @@ class InvitationCompletionService
                 'private_key_passphrase' => $platformConfig['signing_private_key_passphrase'] ?? null,
                 'issuer'                 => $platformConfig['signing_issuer'] ?? '',
                 'ttl'                    => $platformConfig['ttl'] ?? 3600,
+                // platform_code is not an identity claim the minter copies from $claims: carry it explicitly so
+                // the token is bound to this platform (TenantClaimPolicy compares it with this same value).
+                'custom_claims'          => ['platform_code' => $claims['platform_code']],
             ]);
         } catch (TokenExchangeException $e) {
             log_error('InvitationCompletionService: API token minting failed: ' . $e->getMessage());

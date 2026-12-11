@@ -182,6 +182,12 @@ class Application
             $bootConfigError($platformCodeFailure);
             return;
         }
+        // The platform code every verified token's platform_code claim is compared with before its tenant is used.
+        // auth.platform.code wins over PLATFORM_CODE; surrounding whitespace is removed (with a warning) here and
+        // in ExternalAuthConfig, so minting and checking use the same string.
+        \StoneScriptPHP\Auth\TenantClaimPolicy::configure(
+            \StoneScriptPHP\Auth\TenantClaimPolicy::resolvePlatformCode($authConfig, $env, true)
+        );
         try {
             if ($authMode === 'external' || $authMode === 'hybrid') {
                 $exchange = new \StoneScriptPHP\Auth\ExternalAuth\ExternalAuthConfig(self::buildAuthRouteOptions($authConfig, $env));
@@ -417,7 +423,7 @@ class Application
         if ($subscriptionEnabled) {
             SubscriptionRoutes::register($router, array_merge(
                 $subscriptionConfig,
-                ['platform_code' => $authConfig['platform']['code'] ?? $env->PLATFORM_CODE ?? '']
+                ['platform_code' => \StoneScriptPHP\Auth\TenantClaimPolicy::resolvePlatformCode($authConfig, $env)]
             ));
         }
 
@@ -710,7 +716,7 @@ class Application
         $issuer     = $authConfig['server']['issuer'] ?? (
             !empty($env->AUTH_ISSUER) ? $env->AUTH_ISSUER : null
         );
-        $platformCode   = $authConfig['platform']['code'] ?? $env->PLATFORM_CODE ?? '';
+        $platformCode   = \StoneScriptPHP\Auth\TenantClaimPolicy::resolvePlatformCode($authConfig, $env);
         $platformSecret = $authConfig['platform']['secret'] ?? $env->EXTERNAL_AUTH_CLIENT_SECRET ?? null;
 
         $options = [
