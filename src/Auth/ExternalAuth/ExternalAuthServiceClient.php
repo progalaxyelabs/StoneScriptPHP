@@ -28,7 +28,7 @@ class ExternalAuthServiceClient extends AuthServiceClient
         parent::__construct($authServiceUrl);
 
         $env = \StoneScriptPHP\Env::get_instance();
-        $this->platformCode = $platformCode ?? ($env->PLATFORM_CODE ?? '');
+        $this->platformCode = \StoneScriptPHP\Auth\TenantClaimPolicy::normalizePlatformCode($platformCode ?? ($env->PLATFORM_CODE ?? ''));
     }
 
     // ──────────────────────────────────────────────

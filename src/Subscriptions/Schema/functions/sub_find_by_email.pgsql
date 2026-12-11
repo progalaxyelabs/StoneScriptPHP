@@ -1,3 +1,6 @@
+-- DEPRECATED (16.2.2): the framework no longer calls this. A payer can type any
+-- e-mail at checkout, so never use it to decide whose subscription a payment
+-- pays for; payments are bound through subscription_orders instead.
 CREATE OR REPLACE FUNCTION sub_find_by_email(p_email TEXT)
 RETURNS JSON
 LANGUAGE plpgsql

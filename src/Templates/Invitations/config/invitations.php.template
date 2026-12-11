@@ -10,16 +10,27 @@ declare(strict_types=1);
  * framework-shipped InvitationCompletionService, via the two closures
  * below. Edit freely — everything here is platform-owned.
  */
+
+// Settings are read through Env, NOT getenv(): `.env` values are not in the process environment. A key the Env class
+// does not declare falls back to the process environment.
+$env = \StoneScriptPHP\Env::get_instance();
+$setting = static function (string $key) use ($env): string {
+    if (property_exists($env, $key) && $env->{$key} !== null && (string) $env->{$key} !== '') {
+        return (string) $env->{$key};
+    }
+    return (string) (getenv($key) ?: '');
+};
+
 return [
     // Base URL of this platform's Angular app, used to build the invite
     // link emailed to invitees, e.g. https://app.example.com
-    'portal_base_url' => getenv('PORTAL_BASE_URL') ?: '',
+    'portal_base_url' => $setting('PORTAL_BASE_URL'),
 
     // How long a created invitation stays valid, in days.
     'expiry_days' => 7,
 
     // Display name used in the invite email subject/body.
-    'app_name' => getenv('APP_NAME') ?: '',
+    'app_name' => $setting('APP_NAME'),
 
     // fn(InvitationRecord $invitation): string
     //
@@ -59,18 +70,20 @@ return [
     // every other auth-token-consuming route in this platform already uses
     // (see config/auth.php / ExternalAuthConfig's jwks_url default).
     'auth' => [
-        'jwks_url' => rtrim((string) (getenv('AUTH_SERVICE_URL') ?: ''), '/') . '/api/auth/jwks',
-        'issuer'   => getenv('AUTH_ISSUER') ?: '',
+        'jwks_url' => rtrim($setting('AUTH_SERVICE_URL'), '/') . '/api/auth/jwks',
+        // AUTH_ISSUER empty falls back to AUTH_SERVICE_URL, as everywhere else.
+        'issuer'   => $setting('AUTH_ISSUER') ?: rtrim($setting('AUTH_SERVICE_URL'), '/'),
         'audience' => null,
     ],
 
     // Server-to-server create-membership call + (T2 only) local API-token
     // minting config.
     'platform' => [
-        'platform_secret' => getenv('EXTERNAL_AUTH_CLIENT_SECRET') ?: null,
-        // Through Env, not getenv(): values that live in `.env` are not in the process environment, and an empty
+        'platform_secret' => $setting('EXTERNAL_AUTH_CLIENT_SECRET') ?: null,
+        // This server's ONE platform code: auth.platform.code wins over PLATFORM_CODE (read through Env, so `.env`
+        // values count), trimmed - the same string every token's platform_code claim is compared with. An empty
         // platform code makes the (fail-closed) cross-platform token guard refuse every invitation.
-        'platform_code'   => \StoneScriptPHP\Env::get_instance()->PLATFORM_CODE,
+        'platform_code'   => \StoneScriptPHP\Auth\TenantClaimPolicy::platformCode(),
 
         // T2 (API-token-model) platforms: leave true to mint a local API token on
         // accept, same pattern as ProvisionTenantRoute::mintProvisionApiToken().
@@ -81,9 +94,12 @@ return [
         // it is InvitationCompletionService's platform-facing config contract,
         // not a framework-internal identifier (see that class's docblock).
         'card' => true,
-        'signing_private_key_path'       => getenv('JWT_PRIVATE_KEY_PATH') ?: '',
-        'signing_private_key_passphrase' => getenv('JWT_PRIVATE_KEY_PASSPHRASE') ?: null,
-        'signing_issuer'                 => getenv('JWT_ISSUER') ?: '',
+        // This API's signing identity (the same key and issuer its token verifiers use), read through Env, NOT
+        // getenv(): `.env` values are not in the process environment. Without a usable key, accept-invite answers
+        // 500 api_token_unavailable and the invitation stays pending (no identity token is handed out instead).
+        'signing_private_key_path'       => \StoneScriptPHP\Auth\LocalSigningIdentity::current()->privateKeyPath,
+        'signing_private_key_passphrase' => \StoneScriptPHP\Auth\LocalSigningIdentity::current()->privateKeyPassphrase,
+        'signing_issuer'                 => \StoneScriptPHP\Auth\LocalSigningIdentity::current()->issuer,
         'ttl'                             => 3600,
     ],
 ];

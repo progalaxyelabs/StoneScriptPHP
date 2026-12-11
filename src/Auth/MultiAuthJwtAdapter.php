@@ -8,6 +8,10 @@ namespace StoneScriptPHP\Auth;
  * This allows using MultiAuthJwtValidator (JWKS-based validation) with middleware
  * that expects JwtHandlerInterface. Commonly used in external/hybrid auth modes.
  *
+ * Tenant claims: the claims returned have been through {@see TenantClaimPolicy} (applied by
+ * {@see MultiAuthJwtValidator}): a token of another platform, or of any issuer other than this API's own
+ * signing issuer, carries no tenant claims.
+ *
  * @since 2.2.0
  */
 class MultiAuthJwtAdapter implements JwtHandlerInterface, StrictTokenVerifier

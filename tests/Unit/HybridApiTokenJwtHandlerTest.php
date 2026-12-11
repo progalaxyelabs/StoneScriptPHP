@@ -306,4 +306,73 @@ class HybridApiTokenJwtHandlerTest extends TestCase
             'for a token that self-identifies as this platform\'s own issuer'
         );
     }
+
+    // ── Tenant claims (TenantClaimPolicy) ─────────────────────────────────────────
+
+    /** Replace the JWKS verifier with one that accepts any token and returns $claims. */
+    private function hybridWithAuthServiceClaims(array $claims): HybridApiTokenJwtHandler
+    {
+        $hybrid = new HybridApiTokenJwtHandler(
+            authServiceUrl: 'http://auth.unreachable:9999',
+            authIssuer:     'https://auth.example.test'
+        );
+        $fake = new class ($claims) implements \StoneScriptPHP\Auth\JwtHandlerInterface {
+            public function __construct(private array $claims) {}
+            public function generateToken(array $payload, int $expiryDays = 30): string { return ''; }
+            public function verifyToken(string $token): array|false { return $this->claims; }
+        };
+        $prop = new \ReflectionProperty(HybridApiTokenJwtHandler::class, 'authServiceHandler');
+        $prop->setValue($hybrid, $fake);
+        return $hybrid;
+    }
+
+    private function unsignedTokenWithIssuer(string $iss): string
+    {
+        $b64 = static fn (array $a) => rtrim(strtr(base64_encode(json_encode($a)), '+/', '-_'), '=');
+        return $b64(['alg' => 'RS256', 'typ' => 'JWT']) . '.' . $b64(['iss' => $iss]) . '.sig';
+    }
+
+    /**
+     * An auth-service identity token that names a tenant must not choose the tenant on this API: only this API's
+     * own token (issued after its membership check) may. Covers both JWKS branches (foreign iss peeked, and the
+     * fallback after the local key rejected it).
+     */
+    public function test_auth_service_token_never_carries_a_tenant(): void
+    {
+        \StoneScriptPHP\Auth\TenantClaimPolicy::configure('platform-a');
+        try {
+            $hybrid = $this->hybridWithAuthServiceClaims([
+                'identity_id' => 'id-x', 'email' => 'x@example.test', 'platform_code' => 'platform-a',
+                'tenant_id' => 'victim-tenant', 'tenant_slug' => 'victim',
+            ]);
+            foreach ([$this->unsignedTokenWithIssuer('https://auth.example.test'), 'not.a.jwt'] as $token) {
+                $claims = $hybrid->verifyToken($token);
+                $this->assertIsArray($claims, 'the identity itself is still valid');
+                $this->assertSame('id-x', $claims['identity_id']);
+                $this->assertArrayNotHasKey('tenant_id', $claims);
+                $this->assertArrayNotHasKey('tenant_slug', $claims);
+                $this->assertNull(\StoneScriptPHP\Auth\AuthenticatedUser::fromPayload($claims)->tenant_id);
+            }
+        } finally {
+            \StoneScriptPHP\Auth\TenantClaimPolicy::configure(null);
+        }
+    }
+
+    public function test_own_api_token_keeps_tenant_for_own_platform_and_loses_it_for_another(): void
+    {
+        $rsa = new RsaJwtHandler();
+        $own = $rsa->generateToken(['identity_id' => 'id-1', 'tenant_id' => 't-1', 'platform_code' => 'platform-a']);
+        $other = $rsa->generateToken(['identity_id' => 'id-1', 'tenant_id' => 't-1', 'platform_code' => 'platform-b']);
+        $hybrid = new HybridApiTokenJwtHandler('http://auth.unreachable:9999', 'https://auth.unreachable.example.com');
+
+        \StoneScriptPHP\Auth\TenantClaimPolicy::configure('platform-a');
+        try {
+            $this->assertSame('t-1', $hybrid->verifyToken($own)['tenant_id']);
+            $claims = $hybrid->verifyToken($other);
+            $this->assertIsArray($claims);
+            $this->assertArrayNotHasKey('tenant_id', $claims);
+        } finally {
+            \StoneScriptPHP\Auth\TenantClaimPolicy::configure(null);
+        }
+    }
 }

@@ -21,6 +21,8 @@ use StoneScriptPHP\Billing\Contracts\PaymentProvider;
  *                                                     // a StoneScriptPHP\Billing\Contracts\PaymentProvider
  *                                                     // (e.g. an adapter wrapping stonescriptphp-payments's
  *                                                     // Razorpay driver — see Billing/README.md)
+ *       'checkout' => true,                          // POST {prefix}/order: server-recorded subscription
+ *                                                     // order for the JWT's tenant (needs payment_provider)
  *       'admin_api_key' => 'secret-key',             // enables admin activate
  *       'prefix' => '/subscription',                 // optional, default: /subscription
  *       'expired_mode' => 'read_only',               // default; 'block' = legacy 402 lockout
@@ -114,6 +116,8 @@ class SubscriptionConfig
             'plans'             => $options['plans'] ?? true,
             'razorpay_webhook'  => $options['razorpay_webhook'] ?? !empty($this->razorpayWebhookSecret),
             'admin_activate'    => $options['admin_activate'] ?? !empty($this->adminApiKey),
+            // POST {prefix}/order (SubscriptionCheckout) — opt-in; needs payment_provider.
+            'checkout'          => (bool) ($options['checkout'] ?? false),
         ];
     }
 

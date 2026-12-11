@@ -68,6 +68,13 @@ class InvitationException extends \Exception implements \StoneScriptPHP\Exceptio
     /** Current tenancy flow: the invitation records no inviter, so the member's role assignment cannot be attributed. Nothing was written. */
     public const MISSING_INVITER = 'invite_missing_inviter';
 
+    /**
+     * The member was added, but this API could not sign its own API token (signing key / issuer not configured, or
+     * signing failed). The invitation stays pending, so the accept can be retried once signing works. The auth
+     * service's identity token is never handed out in its place: it selects no tenant on this API.
+     */
+    public const API_TOKEN_UNAVAILABLE = 'api_token_unavailable';
+
     /** Required platform configuration (platform_secret, etc.) is missing. */
     public const CONFIG_ERROR = 'invite_config_error';
 

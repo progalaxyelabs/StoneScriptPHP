@@ -75,7 +75,9 @@ class TenantResolver
             return null;
         }
 
-        // Check if JWT has tenant claims
+        // Check if JWT has tenant claims. The verifiers and auth middlewares have already applied
+        // TenantClaimPolicy: a token that may not choose a tenant on this API carries none of the claims
+        // read below (TenantClaimPolicy::isTenantClaim()), so it resolves to no tenant here.
         $customClaims = $user->customClaims ?? [];
 
         // Check for tenant_id or tid
@@ -94,9 +96,11 @@ class TenantResolver
                 'tenant_db' => $customClaims['tenant_db'] ?? $customClaims['tdb'] ?? null,
             ];
 
-            // Add any other tenant_* claims to payload
+            // Add any other tenant claims to payload. The set read here is exactly the set
+            // TenantClaimPolicy removes from tokens that may not choose a tenant on this API.
             foreach ($customClaims as $key => $value) {
-                if (str_starts_with($key, 'tenant_')) {
+                if (\StoneScriptPHP\Auth\TenantClaimPolicy::isTenantClaim($key)
+                    && !in_array($key, \StoneScriptPHP\Auth\TenantClaimPolicy::TENANT_CLAIM_ALIASES, true)) {
                     $payload[$key] = $value;
                 }
             }

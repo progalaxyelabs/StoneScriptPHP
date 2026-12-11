@@ -159,12 +159,48 @@ final class GenerateTenancyCommandTest extends TestCase
         $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS tenant_provisioning_status', $flat);
     }
 
-    public function test_the_invitations_template_reads_the_platform_code_through_env(): void
+    public function test_the_invitations_template_reads_platform_code_and_signing_identity_from_configuration(): void
     {
-        $tpl = (string) file_get_contents(__DIR__ . '/../../../src/Templates/Invitations/config/invitations.php.template');
+        $path = __DIR__ . '/../../../src/Templates/Invitations/config/invitations.php.template';
+        $tpl = (string) file_get_contents($path);
+        // Never the process environment: `.env` values are not in it.
+        foreach (['PLATFORM_CODE', 'JWT_PRIVATE_KEY_PATH', 'JWT_PRIVATE_KEY_PASSPHRASE', 'JWT_ISSUER', 'PORTAL_BASE_URL', 'APP_NAME', 'AUTH_SERVICE_URL', 'AUTH_ISSUER', 'EXTERNAL_AUTH_CLIENT_SECRET'] as $key) {
+            $this->assertStringNotContainsString("getenv('{$key}')", $tpl);
+        }
 
-        $this->assertStringContainsString('Env::get_instance()->PLATFORM_CODE', $tpl);
-        $this->assertStringNotContainsString("getenv('PLATFORM_CODE')", $tpl);
+        // Evaluate it: the configured platform code (auth.platform.code wins over PLATFORM_CODE; trimmed) and this
+        // API's signing identity (Env-backed) are what it hands to InvitationCompletionService.
+        \StoneScriptPHP\Auth\TenantClaimPolicy::configure('  platform-a ');
+        \StoneScriptPHP\Auth\LocalSigningIdentity::setDefault(
+            new \StoneScriptPHP\Auth\LocalSigningIdentity('https://api.platform-a.test', '/keys/private.pem', 'pw', '/keys/public.pem')
+        );
+        try {
+            $config = require $path;
+        } finally {
+            \StoneScriptPHP\Auth\TenantClaimPolicy::configure(null);
+            \StoneScriptPHP\Auth\LocalSigningIdentity::resetDefault();
+        }
+
+        $this->assertSame('platform-a', $config['platform']['platform_code']);
+        $this->assertSame('/keys/private.pem', $config['platform']['signing_private_key_path']);
+        $this->assertSame('pw', $config['platform']['signing_private_key_passphrase']);
+        $this->assertSame('https://api.platform-a.test', $config['platform']['signing_issuer']);
+
+        // The auth settings come from Env too: AUTH_ISSUER empty falls back to AUTH_SERVICE_URL.
+        $env = \StoneScriptPHP\Env::get_instance();
+        $saved = [$env->AUTH_SERVICE_URL, $env->AUTH_ISSUER, $env->EXTERNAL_AUTH_CLIENT_SECRET];
+        $env->AUTH_SERVICE_URL = 'https://auth.platform-a.test/';
+        $env->AUTH_ISSUER = '';
+        $env->EXTERNAL_AUTH_CLIENT_SECRET = 'secret-a';
+        try {
+            $config = require $path;
+        } finally {
+            [$env->AUTH_SERVICE_URL, $env->AUTH_ISSUER, $env->EXTERNAL_AUTH_CLIENT_SECRET] = $saved;
+            \StoneScriptPHP\Auth\LocalSigningIdentity::resetDefault();
+        }
+        $this->assertSame('https://auth.platform-a.test/api/auth/jwks', $config['auth']['jwks_url']);
+        $this->assertSame('https://auth.platform-a.test', $config['auth']['issuer']);
+        $this->assertSame('secret-a', $config['platform']['platform_secret']);
     }
 
     public function test_a_platform_slug_longer_than_19_characters_stops_the_generator_before_writing(): void

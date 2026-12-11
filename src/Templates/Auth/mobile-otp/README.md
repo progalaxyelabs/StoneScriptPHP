@@ -172,15 +172,24 @@ $db = tenant_db();  // Returns PDO connection to tenant's database
 
 All tenants share the same database with `tenant_id` column:
 
-```php
-// Uncomment the tenant_id indexes in migration files
-// Queries automatically filter by tenant_id
-
-use StoneScriptPHP\Tenancy\TenantQueryBuilder;
-
-$builder = new TenantQueryBuilder($db, 'mobile_users');
-$users = $builder->all();  // Automatically adds WHERE tenant_id = ?
+```sql
+-- Uncomment the tenant_id indexes in the migration files.
+-- Every query lives in a PostgreSQL function that takes the tenant id as a parameter:
+CREATE OR REPLACE FUNCTION mobile_users_list_for_tenant(p_tenant_id TEXT)
+RETURNS SETOF mobile_users LANGUAGE sql STABLE AS $$
+    SELECT * FROM mobile_users WHERE tenant_id = p_tenant_id;
+$$;
 ```
+
+```php
+use StoneScriptPHP\Database;
+use StoneScriptPHP\Tenancy\TenantContext;
+
+// The tenant id comes from the verified tenant context, never from the request body
+$users = Database::fn('mobile_users_list_for_tenant', [TenantContext::id()]);
+```
+
+Do not build SQL in PHP. `TenantQueryBuilder` is deprecated (removed in 17.0).
 
 ## Security Features
 

@@ -68,7 +68,7 @@ class Tenant
         // Extract metadata (any other tenant_* claims)
         $metadata = [];
         foreach ($payload as $key => $value) {
-            if (str_starts_with($key, 'tenant_') &&
+            if (str_starts_with($key, \StoneScriptPHP\Auth\TenantClaimPolicy::TENANT_CLAIM_PREFIX) &&
                 !in_array($key, ['tenant_id', 'tenant_uuid', 'tenant_slug', 'tenant_db'])) {
                 $metadata[substr($key, 7)] = $value; // Remove 'tenant_' prefix
             }

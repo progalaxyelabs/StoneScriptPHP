@@ -453,9 +453,26 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
             'db_schema' => $effectiveDbSchema,
         ];
 
+        // No API token, no session. The auth service's access_token is an identity token: since
+        // TenantClaimPolicy it never selects a tenant on this API, so relaying it (as before) handed the client
+        // a token that silently ran every call outside the tenant it had just created. The tenant itself is
+        // provisioned; a retry is idempotent and mints the token once signing works.
+        if ($apiToken === null) {
+            log_error('ProvisionTenantRoute: tenant ' . $effectiveTenantId . ' is provisioned but no API token could be '
+                . 'signed (signing key/issuer configuration). The client must retry or exchange.');
+            http_response_code(500);
+            $failure = new ApiResponse('error', 'The tenant is provisioned, but this server could not sign its access '
+                . 'token. Try again; if it keeps failing, check the API token signing key configuration.', [
+                'error'         => 'api_token_unavailable',
+                'active_tenant' => $activeTenant,
+            ], 500);
+            $failure->errorCode = 'api_token_unavailable';
+            return $failure;
+        }
+
         return new ApiResponse('ok', $message, [
             // API token (platform JWT) — the client uses this for all subsequent requests.
-            'access_token'       => $apiToken ?? $result['access_token'] ?? null,
+            'access_token'       => $apiToken,
             'token_type'         => 'Bearer',
             'expires_in'         => $this->config->exchangeTtl,
 
@@ -738,8 +755,9 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
      * Per framework-spec.md §6: "provision-tenant grants owner and mints the same
      * API token that exchange would mint."
      *
-     * Returns null if the signing key is not configured (e.g. during unit tests),
-     * in which case the caller falls back to the auth service's access_token.
+     * Returns null if the signing key is not configured or signing fails; the caller
+     * then answers 500 `api_token_unavailable` (the auth service's access_token is an
+     * identity token and is never relayed in its place: it carries no tenant here).
      *
      * Protected (not private) — a platform substituted via
      * `provision_tenant_route_class` (see ExternalAuthConfig::$provisionTenantRouteClass)
@@ -777,6 +795,9 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
                 'private_key_passphrase' => $this->config->signingPrivateKeyPassphrase,
                 'issuer'                 => $this->config->signingIssuer,
                 'ttl'                    => $this->config->exchangeTtl,
+                // platform_code is not an identity claim the minter copies from $claims: carry it explicitly so
+                // the token is bound to this platform (TenantClaimPolicy compares it with this same value).
+                'custom_claims'          => ['platform_code' => $this->config->platformCode],
             ]);
         } catch (TokenExchangeException $e) {
             log_error('ProvisionTenantRoute: API token minting failed: ' . $e->getMessage());

@@ -340,7 +340,10 @@ class ExchangeRoute extends BaseExternalAuthRoute
     {
         $service = new TokenExchangeService();
 
-        $platformCode = $claimsWithTenant['platform_code'] ?? $this->config->platformCode;
+        // Always this platform's own (normalised) code: the token must carry exactly the string
+        // TenantClaimPolicy compares it with. The auth token's claim was already checked against it
+        // (guardPlatformCode), so for a real exchange both are the same.
+        $platformCode = $this->config->platformCode;
 
         return $service->exchangeApiToken($claimsWithTenant, $activeRoleId, [
             'private_key_path'       => $this->config->signingPrivateKeyPath,

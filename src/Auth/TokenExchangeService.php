@@ -252,6 +252,11 @@ class TokenExchangeService
     /**
      * Convenience method: validate an auth token and mint an API token in one call.
      *
+     * @deprecated Does no membership check. The auth token is verified through another issuer's JWKS, so its tenant
+     *   claims are removed ({@see TenantClaimPolicy::forForeignIssuer()}) before minting: the API token it returns
+     *   carries NO tenant. Use the exchange route (which checks membership in this API's own data) or call
+     *   validateIdentityToken(), check membership yourself, then exchangeApiToken() with the tenant you verified.
+     *
      * @param string $authToken JWT auth token from identity provider
      * @param string $activeRoleId  The single active role to stamp on the API token
      * @param array  $authConfig Auth validation config:
@@ -275,7 +280,8 @@ class TokenExchangeService
             $authConfig['audience'] ?? null
         );
 
-        $apiToken = $this->exchangeApiToken($authClaims, $activeRoleId, $platformConfig);
+        // No membership check happens here: never copy a tenant from a JWKS-verified token into a token this API signs.
+        $apiToken = $this->exchangeApiToken(TenantClaimPolicy::forForeignIssuer($authClaims), $activeRoleId, $platformConfig);
 
         return [
             'token'  => $apiToken,
@@ -311,7 +317,8 @@ class TokenExchangeService
             $authConfig['audience'] ?? null
         );
 
-        $platformToken = $this->exchange($identityClaims, $roles, $platformConfig);
+        // Same rule as validateAndExchangeApiToken(): no membership check, so no tenant from the JWKS-verified token.
+        $platformToken = $this->exchange(TenantClaimPolicy::forForeignIssuer($identityClaims), $roles, $platformConfig);
 
         return [
             'token'  => $platformToken,
