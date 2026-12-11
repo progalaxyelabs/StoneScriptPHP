@@ -2,63 +2,55 @@
 
 namespace StoneScriptPHP\Auth;
 
-use PDO;
-
 /**
  * User Loader
  *
- * Loads full user data from database based on JWT claims.
- * Allows developers to use their own database connection and query logic.
+ * Loads full user data for the authenticated user. The data comes from a
+ * PostgreSQL function called through Database::fn() (directly, or through a
+ * generated `Fn*` model class). There is no database connection parameter:
+ * the framework has one database API, Database::fn().
  *
  * Example usage:
- *   // Define your user loader function
- *   $getUserFromDb = function(AuthenticatedUser $user, PDO $db) {
- *       $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
- *       $stmt->execute([$user->user_id]);
- *       return $stmt->fetch(PDO::FETCH_ASSOC);
- *   };
+ *   // A generated model for `get_user_by_id(p_user_id)`
+ *   $dbUser = UserLoader::loadWithFunction(auth(), FnGetUserById::class);
  *
- *   // Load user data
- *   $dbUser = UserLoader::load(auth(), $db, $getUserFromDb);
+ *   // Or any loader that calls Database::fn() itself
+ *   $dbUser = UserLoader::load(auth(), function (AuthenticatedUser $user) {
+ *       return Database::fn('get_user_by_id', [$user->user_id])[0] ?? null;
+ *   });
  */
 class UserLoader
 {
     /**
-     * Load user data from database
+     * Load user data with a loader callable.
      *
      * @param AuthenticatedUser $user The authenticated user from JWT
-     * @param PDO $db Database connection (can be from pool or single connection)
-     * @param callable $loaderFn Function to load user from DB: fn(AuthenticatedUser, PDO): array|object|null
-     * @return array|object|null User data from database
+     * @param callable $loaderFn fn(AuthenticatedUser): array|object|null
+     * @return array|object|null User data, or null when the loader fails
      */
-    public static function load(
-        AuthenticatedUser $user,
-        PDO $db,
-        callable $loaderFn
-    ): array|object|null {
+    public static function load(AuthenticatedUser $user, callable $loaderFn): array|object|null
+    {
         try {
-            return $loaderFn($user, $db);
+            return $loaderFn($user);
         } catch (\Exception $e) {
-            log_error("UserLoader: Failed to load user - {$e->getMessage()}");
+            log_error('UserLoader: Failed to load user - ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return null;
         }
     }
 
     /**
-     * Load user using a database function class
+     * Load user data with a generated database function class.
      *
      * Example:
-     *   $dbUser = UserLoader::loadWithFunction(auth(), $db, FnGetUserById::class);
+     *   $dbUser = UserLoader::loadWithFunction(auth(), FnGetUserById::class);
      *
      * @param AuthenticatedUser $user The authenticated user from JWT
-     * @param PDO $db Database connection
      * @param string $functionClass Database function class name (e.g., FnGetUserById::class)
-     * @param string $method Method name to call (default: 'run')
-     * @return mixed User data from database function
+     * @param string $method Static method to call with the user id (default: 'run')
+     * @return mixed User data from the database function, or null when it fails
      */
     public static function loadWithFunction(
         AuthenticatedUser $user,
-        PDO $db,
         string $functionClass,
         string $method = 'run'
     ): mixed {
@@ -73,44 +65,33 @@ class UserLoader
                 return null;
             }
 
-            // Call the database function with user_id
             return $functionClass::$method($user->user_id);
-
         } catch (\Exception $e) {
-            log_error("UserLoader: Failed to load user with function - {$e->getMessage()}");
+            log_error('UserLoader: Failed to load user with function - ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return null;
         }
     }
 
     /**
-     * Load user and merge with JWT claims
-     *
-     * Returns an array combining JWT claims with database data.
-     * Database data takes precedence over JWT claims.
+     * Load user data and merge it over the JWT claims (database data wins).
      *
      * @param AuthenticatedUser $user The authenticated user from JWT
-     * @param PDO $db Database connection
-     * @param callable $loaderFn Function to load user from DB
+     * @param callable $loaderFn fn(AuthenticatedUser): array|object|null
      * @return array Merged user data
      */
-    public static function loadAndMerge(
-        AuthenticatedUser $user,
-        PDO $db,
-        callable $loaderFn
-    ): array {
+    public static function loadAndMerge(AuthenticatedUser $user, callable $loaderFn): array
+    {
         $jwtData = $user->toArray();
-        $dbData = self::load($user, $db, $loaderFn);
+        $dbData = self::load($user, $loaderFn);
 
         if ($dbData === null) {
             return $jwtData;
         }
 
-        // Convert object to array if needed
         if (is_object($dbData)) {
             $dbData = (array) $dbData;
         }
 
-        // Merge: database data overrides JWT data
         return array_merge($jwtData, $dbData);
     }
 }

@@ -7,7 +7,6 @@ namespace StoneScriptPHP\Tests\Unit\Db;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use StoneScriptPHP\Db\DbTransportException;
-use StoneScriptPHP\Db\DirectTransport;
 use StoneScriptPHP\Db\PgandroidTransport;
 
 /**
@@ -23,7 +22,7 @@ use StoneScriptPHP\Db\PgandroidTransport;
  * is exercised below per the pinned bridge error-signaling contract
  * documented on PgandroidTransport itself: a bridge Throwable whose message
  * contains `SQLSTATE[xxxxx]` is a query-level error, classified via
- * DirectTransport::CONNECTION_FAILURE_SQLSTATES (reused, not duplicated);
+ * DbTransportException::CONNECTION_FAILURE_SQLSTATES (reused, not duplicated);
  * a bridge Throwable with no parseable SQLSTATE is the engine-unusable
  * signal and is always a connection failure.
  */
@@ -153,11 +152,10 @@ class PgandroidTransportTest extends TestCase
     }
 
     #[DataProvider('sqlstateProvider')]
-    public function test_sqlstate_classification_reuses_direct_transports_table(string $sqlstate, bool $expected): void
+    public function test_sqlstate_classification_reuses_the_shared_table(string $sqlstate, bool $expected): void
     {
-        // Same table, same verdicts as DirectTransportTest::sqlstateProvider
-        // — proves PgandroidTransport reuses DirectTransport's classification
-        // instead of inventing a parallel one.
+        // Proves PgandroidTransport classifies with the shared
+        // DbTransportException table instead of inventing a parallel one.
         $bridge = function () use ($sqlstate): string {
             throw new \RuntimeException("SQLSTATE[{$sqlstate}]: simulated");
         };
@@ -185,12 +183,12 @@ class PgandroidTransportTest extends TestCase
         ];
     }
 
-    public function test_reuses_direct_transports_sqlstate_table_directly(): void
+    public function test_reuses_the_shared_sqlstate_table_directly(): void
     {
         // Guardrail assertion: PgandroidTransport must not maintain its own
         // copy of the connection-failure SQLSTATE list.
-        $this->assertContains('08006', DirectTransport::CONNECTION_FAILURE_SQLSTATES);
-        $this->assertNotContains('23505', DirectTransport::CONNECTION_FAILURE_SQLSTATES);
+        $this->assertContains('08006', DbTransportException::CONNECTION_FAILURE_SQLSTATES);
+        $this->assertNotContains('23505', DbTransportException::CONNECTION_FAILURE_SQLSTATES);
     }
 
     public function test_non_json_bridge_response_throws(): void

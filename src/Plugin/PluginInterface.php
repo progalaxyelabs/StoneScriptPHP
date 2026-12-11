@@ -80,9 +80,14 @@ interface PluginInterface
 
     /**
      * Absolute directory paths containing `*.sql` migration files this plugin
-     * contributes, consumed additively by `Migrations::scanMigrationFiles()`
-     * (via `Migrations::addMigrationPath()`) alongside the platform's own
-     * `ROOT_PATH/migrations/` directory.
+     * contributes.
+     *
+     * Since 17.0 the framework has no consumer for this: the direct-connection
+     * `Migrations` class was removed, and schema reaches a database only through
+     * the gateway. A plugin package ships its SQL as vendor schema instead
+     * (`postgresql/main/...` in the package; staged by `sync-vendor-schema` and
+     * applied by `php stone gateway:migrate-vendor-main`). Kept so existing
+     * plugins still compile; return [].
      *
      * @return string[]
      */
@@ -90,9 +95,8 @@ interface PluginInterface
 
     /**
      * Absolute directory paths for schema-drift scanning this plugin
-     * contributes, consumed additively by `Migrations::verify()` (via
-     * `Migrations::addSchemaPath()`) alongside the platform's own
-     * `src/App/Database/postgresql/{tables,functions}/` directories.
+     * contributes. Since 17.0 the framework has no consumer for this (see
+     * migrationPaths()). Kept so existing plugins still compile; return [].
      *
      * @return array{tables?: string[], functions?: string[]}
      */

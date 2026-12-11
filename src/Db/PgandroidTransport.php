@@ -24,8 +24,7 @@ use Throwable;
  *
  * Only valid inside the android-server embed host, where that global
  * function is registered at startup — DB_MODE=pgandroid anywhere else fails
- * loud the first time Database::fn() is called (not at boot, matching how
- * DirectTransport only validates the pdo_pgsql extension lazily too).
+ * loud the first time Database::fn() is called (not at boot).
  *
  * PINNED BRIDGE VALUE-TYPING CONTRACT (the native layer, libpgandroid's
  * pgandroid_proto_to_json(), implements this; verified by its host test):
@@ -45,8 +44,8 @@ use Throwable;
  *
  * PINNED BRIDGE ERROR-SIGNALING CONTRACT (the libphpandroid C++ host must
  * implement this exact half; PHP-side classification lives in
- * isConnectionFailure()/extractSqlstate() below, reusing DirectTransport's
- * SQLSTATE table — no parallel classification table exists in this
+ * isConnectionFailure()/extractSqlstate() below, reusing
+ * DbTransportException's SQLSTATE table — no parallel classification table exists in this
  * framework):
  *
  *   - SUCCESS: androidserver_db_exec() returns a JSON array of result rows
@@ -59,9 +58,8 @@ use Throwable;
  *     substring `SQLSTATE[xxxxx]` (5-char Postgres SQLSTATE code in
  *     brackets — the exact convention PDO already uses, e.g.
  *     `SQLSTATE[23505]: duplicate key value violates unique constraint`).
- *     Classified here via the SQLSTATE, exactly like DirectTransport
- *     classifies PDOException: 500 unless the code happens to fall in
- *     DirectTransport::CONNECTION_FAILURE_SQLSTATES (e.g. a genuine 08xxx/
+ *     Classified here via the SQLSTATE: 500 unless the code happens to fall in
+ *     DbTransportException::CONNECTION_FAILURE_SQLSTATES (e.g. a genuine 08xxx/
  *     57xxx mid-query disconnect), in which case 503.
  *
  *   - ENGINE UNUSABLE (pgandroid not initialized yet, or
@@ -106,7 +104,7 @@ final class PgandroidTransport implements DbTransport
     public function callFunction(string $function_name, #[\SensitiveParameter] array $params): array
     {
         // Normalize associative params to positional order — same convention
-        // GatewayClient::callFunction() / DirectTransport already apply.
+        // GatewayClient::callFunction() already applies.
         $positional = array_is_list($params) ? $params : array_values($params);
 
         $paramsJson = json_encode($positional);
@@ -119,7 +117,7 @@ final class PgandroidTransport implements DbTransport
         try {
             $resultJson = ($this->bridge)($function_name, $paramsJson);
         } catch (Throwable $e) {
-            // Classify by SQLSTATE, mirroring DirectTransport — a query-level
+            // Classify by SQLSTATE — a query-level
             // failure (bad SQL, business-rule RAISE EXCEPTION, constraint
             // violation) reaches a LIVE engine and must map to 500, not 503.
             // Only a genuinely engine-unusable condition (not initialized,
@@ -159,7 +157,7 @@ final class PgandroidTransport implements DbTransport
     /**
      * Classifies a bridge-thrown Throwable per the pinned error-signaling
      * contract (see class docblock): extract a `SQLSTATE[xxxxx]` code from
-     * the message if present and reuse DirectTransport's connection-failure
+     * the message if present and reuse DbTransportException's connection-failure
      * SQLSTATE table (single source of truth, not duplicated here) to
      * decide 500 vs 503. No SQLSTATE in the message means the bridge is
      * signaling an engine-unusable condition (not initialized / OOM) —
@@ -179,13 +177,12 @@ final class PgandroidTransport implements DbTransport
             return true;
         }
 
-        return in_array($sqlstate, DirectTransport::CONNECTION_FAILURE_SQLSTATES, true);
+        return in_array($sqlstate, DbTransportException::CONNECTION_FAILURE_SQLSTATES, true);
     }
 
     /**
      * Extracts a 5-character Postgres SQLSTATE from a `SQLSTATE[xxxxx]`
-     * substring, matching the exact format PDO already uses (and that
-     * DirectTransportTest's fixtures already assume) — the format the
+     * substring, matching the exact format PDO already uses — the format the
      * pinned bridge contract requires the C++ host to emit for query-level
      * errors.
      */

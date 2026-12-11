@@ -1,6 +1,5 @@
 -- enqueue_data_export_job: fast INSERT only — NO synchronous export work
--- happens on this path (owner constraint: the request path must never
--- choke the platform). Called from the checkbox-driven close-account /
+-- happens on this path (the request path must never choke the platform). Called from the checkbox-driven close-account /
 -- delete-tenant flow (see routes/PostEnqueueDataExportRoute.php.template),
 -- returns immediately with a job_uuid the caller can poll.
 --

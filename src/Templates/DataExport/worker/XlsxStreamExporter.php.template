@@ -40,47 +40,37 @@ final class XlsxStreamExporter
     }
 
     /**
-     * @param array{table:string,columns:string[],where:string,order_by:string} $tableConfig
-     * @param array<string,string> $bindings
+     * @param string $label sheet name (the manifest entry's key)
+     * @param array{function:string,columns:list<string>,key:string,scope_column?:?string} $tableConfig
      */
     public function exportTable(
-        \PDO $pdo,
+        string $label,
         array $tableConfig,
-        array $bindings,
+        string $scopeValue,
         int $batchSize,
-        ExportRowBudget $rowBudget,
-        int $statementTimeoutMs,
-        int $idleInTransactionTimeoutMs
+        ExportRowBudget $rowBudget
     ): int {
+        KeysetPager::assertConfig($tableConfig);
         if ($this->wroteAnyTable) {
             $this->writer->addNewSheetAndMakeItCurrent();
         }
         $this->wroteAnyTable = true;
 
-        $sheetName = substr($tableConfig['table'], 0, 31);
-        $this->writer->getCurrentSheet()->setName($sheetName);
+        // Excel sheet names: at most 31 characters, none of : \ / ? * [ ]
+        $sheetName = substr(str_replace([':', '\\', '/', '?', '*', '[', ']'], '_', $label), 0, 31);
+        $this->writer->getCurrentSheet()->setName($sheetName === '' ? 'export' : $sheetName);
 
-        $this->writer->addRow(Row::fromValues($tableConfig['columns']));
+        $columns = $tableConfig['columns'];
+        $this->writer->addRow(Row::fromValues($columns));
 
-        return CursorStreamer::stream(
-            $pdo,
+        return KeysetPager::stream(
             $tableConfig,
-            $bindings,
+            $scopeValue,
             $batchSize,
             $rowBudget,
-            $statementTimeoutMs,
-            $idleInTransactionTimeoutMs,
-            function (array $batch): void {
+            function (array $batch) use ($columns): void {
                 foreach ($batch as $row) {
-                    $this->writer->addRow(Row::fromValues(array_map(
-                        static function ($v) {
-                            if ($v === null) {
-                                return '';
-                            }
-                            return CellSanitizer::sanitize(is_scalar($v) ? $v : json_encode($v));
-                        },
-                        array_values($row)
-                    )));
+                    $this->writer->addRow(Row::fromValues(CellSanitizer::rowCells($row, $columns)));
                 }
             }
         );

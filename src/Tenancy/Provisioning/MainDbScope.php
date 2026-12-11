@@ -16,7 +16,7 @@ use StoneScriptPHP\Database;
  * exist, and the accept failed after the authority membership and the tenant-DB role were already written. DatabaseMainTenantStore's
  * default caller now runs every call through this scope, so platforms no longer need their own wrapper.
  *
- * Outside gateway mode (Database::fake(), DB_MODE direct / pgandroid) there is no gateway client and nothing to route, so the work simply
+ * Outside gateway mode (Database::fake(), DB_MODE=pgandroid) there is no gateway client and nothing to route, so the work simply
  * runs. The three callables are a test seam.
  */
 final class MainDbScope
@@ -42,7 +42,7 @@ final class MainDbScope
         $this->set = $set ?? static function (?string $id): void {
             Database::getGatewayClient()->setTenantId($id);
         };
-        // No gateway client to route: Database::fake() and the direct / pgandroid modes (getGatewayClient() throws there; one
+        // No gateway client to route: Database::fake() and the pgandroid mode (getGatewayClient() throws there; one
         // database, nothing to route). isGatewayMode() is false under fake too.
         $this->faked = $faked ?? static fn (): bool => !Database::isGatewayMode();
     }

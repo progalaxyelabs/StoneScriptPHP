@@ -473,15 +473,12 @@ class DatabaseTest extends TestCase
     }
 
     /**
-     * Test that internal_query throws in v3 gateway-only mode (behavior pinned).
-     * Direct SQL was removed in v3 — use PostgreSQL functions via the gateway.
+     * internal_query() (a raw-SQL entry point that only ever threw) was removed in 17.0: the one database API is
+     * Database::fn().
      */
-    public function test_internal_query_throws_in_gateway_mode(): void
+    public function test_internal_query_is_removed(): void
     {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('not available in gateway mode');
-
-        \StoneScriptPHP\Database::internal_query('SELECT 1 as test');
+        $this->assertFalse(method_exists(\StoneScriptPHP\Database::class, 'internal_query'));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

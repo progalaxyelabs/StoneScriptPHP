@@ -29,52 +29,35 @@ namespace StoneScriptPHP\Auth;
  * If you don't implement this interface, the framework will use
  * stateless JWT tokens (rely on expiry only, no revocation).
  *
- * Example implementation:
+ * Example implementation. Each operation is one PostgreSQL function of your app's schema, called through
+ * Database::fn() (the framework's one database API; never build SQL in PHP):
  *
  * class PostgresTokenStorage implements TokenStorageInterface {
- *     private PDO $db;
- *
  *     public function storeRefreshToken(string $tokenHash, string $userId, int $expiresAt, array $metadata = []): void {
- *         $stmt = $this->db->prepare(
- *             "INSERT INTO refresh_tokens (token_hash, user_id, expires_at, ip_address, user_agent)
- *              VALUES (?, ?, to_timestamp(?), ?, ?)"
- *         );
- *         $stmt->execute([
+ *         Database::fn('app_refresh_token_store', [
  *             $tokenHash,
  *             $userId,
- *             $expiresAt,
+ *             gmdate('Y-m-d\TH:i:s\Z', $expiresAt),
  *             $metadata['ip_address'] ?? null,
- *             $metadata['user_agent'] ?? null
+ *             $metadata['user_agent'] ?? null,
  *         ]);
  *     }
  *
  *     public function validateRefreshToken(string $tokenHash): bool {
- *         $stmt = $this->db->prepare(
- *             "SELECT COUNT(*) FROM refresh_tokens
- *              WHERE token_hash = ? AND expires_at > NOW() AND revoked_at IS NULL"
- *         );
- *         $stmt->execute([$tokenHash]);
- *         return $stmt->fetchColumn() > 0;
+ *         return (bool) (Database::fn('app_refresh_token_is_valid', [$tokenHash])[0]['o_valid'] ?? false);
  *     }
  *
  *     public function revokeRefreshToken(string $tokenHash): void {
- *         $stmt = $this->db->prepare(
- *             "UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = ?"
- *         );
- *         $stmt->execute([$tokenHash]);
+ *         Database::fn('app_refresh_token_revoke', [$tokenHash]);
  *     }
  *
  *     public function revokeAllUserTokens(string $userId): void {
- *         $stmt = $this->db->prepare(
- *             "UPDATE refresh_tokens SET revoked_at = NOW()
- *              WHERE user_id = ? AND revoked_at IS NULL"
- *         );
- *         $stmt->execute([$userId]);
+ *         Database::fn('app_refresh_token_revoke_all_for_user', [$userId]);
  *     }
  * }
  *
  * Usage with AuthRoutes:
- *   $tokenStorage = new PostgresTokenStorage($db);
+ *   $tokenStorage = new PostgresTokenStorage();
  *   AuthRoutes::register($router, ['token_storage' => $tokenStorage]);
  */
 interface TokenStorageInterface

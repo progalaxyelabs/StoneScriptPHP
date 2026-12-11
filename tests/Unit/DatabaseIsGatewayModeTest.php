@@ -70,14 +70,14 @@ final class DatabaseIsGatewayModeTest extends TestCase
         $this->assertTrue(Database::isGatewayMode());
     }
 
-    public function test_false_for_direct_mode(): void
+    public function test_removed_direct_mode_refuses_instead_of_answering(): void
     {
         $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_NAME', 'testdb');
         $this->resetSingleton(Env::class);
         $this->resetSingleton(Database::class);
 
-        $this->assertFalse(Database::isGatewayMode());
+        $this->expectExceptionMessage('DB_MODE=direct was removed');
+        Database::isGatewayMode();
     }
 
     public function test_false_for_pgandroid_mode(): void

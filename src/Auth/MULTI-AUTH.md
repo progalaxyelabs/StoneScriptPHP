@@ -61,7 +61,7 @@ AUTH_SERVERS='{"customer":{"issuer":"https://auth.example.com","jwks_url":"https
 ```php
 use StoneScriptPHP\Auth\AuthService;
 
-$authService = new AuthService(null, [
+$authService = new AuthService([
     'auth_servers' => [
         'customer' => [
             'issuer' => 'https://auth.example.com',

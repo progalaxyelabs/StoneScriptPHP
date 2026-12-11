@@ -1,425 +1,64 @@
-# Email + Password Authentication Template
+# Email + Password Authentication (scaffold)
 
-Tenant-aware email and password authentication for StoneScriptPHP with email verification.
+`php stone generate auth:email-password` copies into your project:
 
-## Features
+| What | Where |
+|------|-------|
+| `001_create_users_table.sql`, `002_add_email_password_auth.sql` | main-database `migrations/` |
+| `functions/auth_ep_*.pgsql` (one function per operation) | main-database `functions/` |
+| `LoginRoute`, `RegisterRoute`, `VerifyEmailRoute`, `ResendVerificationRoute`, `PasswordResetRoute`, `PasswordResetConfirmRoute` | `src/App/Routes/Auth/` |
 
-- User registration with email and password
-- **Email verification with DNS/MX validation**
-- **Disposable email detection**
-- User login with credentials validation
-- Password reset flow with secure tokens
-- Resend verification email
-- Full multi-tenancy support (per-tenant DB and shared DB strategies)
-- BCrypt password hashing (cost factor 12)
-- JWT token generation
-- Input validation with comprehensive email checks
-
-## Installation
-
-### 1. Database Setup
-
-Run the migration to create the users table:
+Apply the schema through the gateway:
 
 ```bash
-# For per-tenant database strategy
-php stone tenant:migrate your-tenant-slug
-
-# For shared database strategy
-psql -h localhost -U your_user -d your_database -f users.pgsql.template
+php stone gateway:migrate-main
 ```
 
-### 2. Copy Route Templates
+## How the routes reach the database
 
-Copy the route files to your application:
+Only through `Database::fn()`, the framework's one database API. The routes never build SQL:
 
-```bash
-cp src/Templates/Auth/email-password/*.php.template app/Routes/Auth/
-# Rename files to remove .template extension
-```
+| Function | Used by | Does |
+|----------|---------|------|
+| `auth_ep_find_login(email)` | Login, PasswordReset, ResendVerification | the account for an email (case-insensitive) |
+| `auth_ep_register(email, password_hash, display_name, email_verified)` | Register | creates the account; no row = email already registered (one statement, race-safe) |
+| `auth_ep_save_verification_token(user_id, token_hash, expires_at)` | Register, ResendVerification | replaces the user's verification token |
+| `auth_ep_verify_email(token_hash)` | VerifyEmail | consumes the token, marks the email verified (`verified` / `expired` / `invalid`) |
+| `auth_ep_save_password_reset_token(user_id, token_hash, expires_at)` | PasswordReset | replaces the user's reset token |
+| `auth_ep_reset_password(token_hash, password_hash)` | PasswordResetConfirm | consumes the token, sets the new password (`reset` / `expired` / `invalid`) |
 
-### 3. Configure Email Service
+Tokens sent by email are stored only as their SHA-256 hash.
 
-Set up your email provider environment variables in `.env`:
+## One account per email, case-insensitive
 
-```env
-# ZeptoMail Configuration
-ZEPTOMAIL_BOUNCE_ADDRESS=bounce@yourdomain.com
-ZEPTOMAIL_SENDER_EMAIL=noreply@yourdomain.com
-ZEPTOMAIL_SENDER_NAME=Your App Name
-ZEPTOMAIL_SEND_MAIL_TOKEN=your_zepto_mail_token
-
-# Application Configuration
-APP_NAME=Your Application
-APP_URL=https://yourapp.com
-APP_ENV=production  # or 'development'
-```
-
-### 4. Register Routes
-
-Add routes to your main application file (e.g., `public/index.php`):
-
-```php
-use App\Routes\Auth\RegisterRoute;
-use App\Routes\Auth\LoginRoute;
-use App\Routes\Auth\VerifyEmailRoute;
-use App\Routes\Auth\ResendVerificationRoute;
-use App\Routes\Auth\PasswordResetRoute;
-use App\Routes\Auth\PasswordResetConfirmRoute;
-
-// Public routes
-$router->post('/api/auth/register', RegisterRoute::class);
-$router->post('/api/auth/login', LoginRoute::class);
-$router->get('/api/auth/verify-email', VerifyEmailRoute::class);
-$router->post('/api/auth/resend-verification', ResendVerificationRoute::class);
-$router->post('/api/auth/password-reset', PasswordResetRoute::class);
-$router->post('/api/auth/password-reset/confirm', PasswordResetConfirmRoute::class);
-```
-
-## Usage
-
-### Register a New User
-
-```bash
-curl -X POST http://localhost:8000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Slug: acme" \
-  -d '{
-    "email": "user@example.com",
-    "password": "secret123",
-    "display_name": "John Doe"
-  }'
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Registration successful. Please check your email to verify your account.",
-  "data": {
-    "user_id": 1,
-    "email": "user@example.com",
-    "display_name": "John Doe",
-    "email_verified": false,
-    "verification_token": "abc123...",
-    "verification_url": "http://localhost:8000/api/auth/verify-email?token=abc123..."
-  }
-}
-```
-
-**Note:** `verification_token` and `verification_url` are only returned in development mode (`APP_ENV=development`). Remove these in production.
-
-### Verify Email
-
-User clicks the link in their email, or you can call:
-
-```bash
-curl -X GET "http://localhost:8000/api/auth/verify-email?token=abc123..." \
-  -H "X-Tenant-Slug: acme"
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Email verified successfully",
-  "data": {
-    "user_id": 1,
-    "email": "user@example.com",
-    "display_name": "John Doe",
-    "email_verified": true,
-    "token": "eyJ0eXAiOiJKV1QiLCJhbGc..."
-  }
-}
-```
-
-After verification, user is automatically logged in with a JWT token.
-
-### Resend Verification Email
-
-If user didn't receive the verification email:
-
-```bash
-curl -X POST http://localhost:8000/api/auth/resend-verification \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Slug: acme" \
-  -d '{
-    "email": "user@example.com"
-  }'
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Verification email sent. Please check your inbox.",
-  "data": {
-    "verification_token": "xyz789...",
-    "verification_url": "http://localhost:8000/api/auth/verify-email?token=xyz789..."
-  }
-}
-```
-
-### Login
-
-```bash
-curl -X POST http://localhost:8000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Slug: acme" \
-  -d '{
-    "email": "user@example.com",
-    "password": "secret123"
-  }'
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Login successful",
-  "data": {
-    "user_id": 1,
-    "email": "user@example.com",
-    "display_name": "John Doe",
-    "token": "eyJ0eXAiOiJKV1QiLCJhbGc..."
-  }
-}
-```
-
-### Request Password Reset
-
-```bash
-curl -X POST http://localhost:8000/api/auth/password-reset \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Slug: acme" \
-  -d '{
-    "email": "user@example.com"
-  }'
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "If the email exists, a reset link will be sent",
-  "data": {
-    "reset_token": "abc123...",
-    "expires_at": "2025-12-13 15:30:00"
-  }
-}
-```
-
-### Confirm Password Reset
-
-```bash
-curl -X POST http://localhost:8000/api/auth/password-reset/confirm \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Slug: acme" \
-  -d '{
-    "token": "abc123...",
-    "new_password": "newsecret456"
-  }'
-```
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Password has been reset successfully"
-}
-```
-
-## Email Validation
-
-The registration process includes comprehensive email validation to reduce bounce rates and prevent spam:
-
-### 1. Format Validation
-
-Uses PHP's `filter_var()` with `FILTER_VALIDATE_EMAIL` (RFC 5322 compliant):
-
-```php
-use StoneScriptPHP\Lib\Email\EmailValidator;
-
-$validator = new EmailValidator();
-if (!$validator->validateFormat('user@example.com')) {
-    // Invalid email format
-}
-```
-
-### 2. DNS/MX Record Verification
-
-Checks if the domain can actually receive emails:
-
-```php
-$validator = new EmailValidator();
-if (!$validator->validateMxRecord('user@example.com')) {
-    // Email domain doesn't have valid MX records
-}
-```
-
-This prevents typos like `user@gmial.com` and ensures the domain is configured for email.
-
-### 3. Disposable Email Detection
-
-Blocks temporary/disposable email addresses:
-
-```php
-$validator = new EmailValidator();
-if ($validator->isDisposable('user@tempmail.com')) {
-    // Disposable email not allowed
-}
-```
-
-Built-in list includes: tempmail.com, 10minutemail.com, guerrillamail.com, mailinator.com, and more.
-
-### 4. Role-Based Email Detection (Optional)
-
-Optionally block role-based emails like `admin@`, `info@`, `support@`:
-
-```php
-$validator = new EmailValidator();
-if ($validator->isRoleBased('admin@example.com')) {
-    // Role-based email not allowed
-}
-```
-
-### Full Validation Example
-
-```php
-use StoneScriptPHP\Lib\Email\EmailValidator;
-
-$validator = new EmailValidator();
-
-// Standard validation (format + MX + disposable check)
-if (!$validator->validate($email, true, true, false)) {
-    echo $validator->getError();
-    // Possible errors:
-    // - "Invalid email format"
-    // - "Email domain does not have valid MX records"
-    // - "Disposable email addresses are not allowed"
-}
-
-// Quick validation (format + MX only)
-if (EmailValidator::isValid($email)) {
-    // Email is valid
-}
-
-// Strict validation (all checks)
-if (EmailValidator::isValidStrict($email)) {
-    // Email passed all validation checks
-}
-```
-
-### Why This Matters
-
-Email providers like ZeptoMail, SendGrid, and AWS SES monitor bounce rates. High bounce rates can:
-- Temporarily suspend your sending account
-- Damage your domain reputation
-- Reduce email deliverability
-- Increase costs
-
-By validating emails upfront, you:
-- Reduce bounce rates significantly
-- Protect your sender reputation
-- Save on email sending costs
-- Improve user experience
-
-## Multi-Tenancy Support
-
-### Per-Tenant Database Strategy
-
-Each tenant has their own database. The tenant context is resolved from JWT, headers, or subdomain:
-
-```php
-// Tenant is automatically resolved by TenantMiddleware
-// Database connection is automatically scoped to tenant
-$db = tenant_db();  // Returns PDO connection to tenant's database
-```
-
-### Shared Database Strategy
-
-All tenants share the same database with `tenant_id` column:
+Register and login compare `lower(email)`, and `001_create_users_table.sql` adds a UNIQUE index on `lower(email)`.
+If your `users` table already holds emails that differ only in case, that migration creates a plain index and logs
+a WARNING instead, and login picks one of those accounts. Find them:
 
 ```sql
--- Uncomment the tenant_id index in users.pgsql.template.
--- Every query lives in a PostgreSQL function that takes the tenant id as a parameter:
-CREATE OR REPLACE FUNCTION users_list_for_tenant(p_tenant_id TEXT)
-RETURNS SETOF users LANGUAGE sql STABLE AS $$
-    SELECT * FROM users WHERE tenant_id = p_tenant_id;
-$$;
+SELECT lower(email), count(*), string_agg(user_id::text, ', ') AS user_ids
+FROM users WHERE email IS NOT NULL GROUP BY 1 HAVING count(*) > 1;
 ```
 
-```php
-use StoneScriptPHP\Database;
-use StoneScriptPHP\Tenancy\TenantContext;
+Keep one account per person, move their data onto it, delete the others (or give them a distinct email), then:
+`CREATE UNIQUE INDEX idx_users_email_lower_unique ON users (lower(email)) WHERE email IS NOT NULL;`
 
-// The tenant id comes from the verified tenant context, never from the request body
-$users = Database::fn('users_list_for_tenant', [TenantContext::id()]);
-```
+## Multi-tenancy
 
-Do not build SQL in PHP. `TenantQueryBuilder` is deprecated (removed in 17.0).
+This scaffold keeps its accounts in the **main database** only. Register, login, verify and reset are public
+routes: the request carries no verified token, so nothing routes these calls to a tenant database, and since 17.0
+a request header or host can never choose one. The `auth_ep_*` functions take no tenant id. Tenant membership
+belongs in your own tables and functions, decided after login from the verified token.
 
-## Security Features
+## Environment
 
-- **Password Hashing**: BCrypt with cost factor 12
-- **Token Expiration**: Reset tokens expire after 1 hour
-- **Email Enumeration Protection**: Always returns success for password reset
-- **Account Status Check**: Only active accounts can login
-- **Tenant Isolation**: Complete data isolation between tenants
+- `EMAIL_VERIFICATION_ENABLED` (default on): `false` creates accounts as verified and logs in on register.
+- `APP_ENV=development` echoes verification/reset tokens in responses. Never set it in production.
+- `APP_URL`, `APP_NAME`: used in the verification email.
 
-## Customization
+## Upgrading from scaffolds generated before 17.0
 
-### Add Email Verification
-
-Uncomment email verification fields in the routes and implement email sending:
-
-```php
-// In RegisterRoute.php
-$verificationToken = bin2hex(random_bytes(32));
-// Send verification email
-mail($this->email, 'Verify Email', "Token: {$verificationToken}");
-```
-
-### Add User Roles
-
-Extend the users table with a role field:
-
-```sql
-ALTER TABLE users ADD COLUMN role VARCHAR(50) DEFAULT 'user';
-```
-
-Update JWT generation:
-
-```php
-$token = $jwtHandler->generateToken([
-    'user_id' => $userId,
-    'email' => $this->email,
-    'user_role' => $user['role']  // Use actual role from database
-]);
-```
-
-### Email Integration
-
-Replace the TODO in `PasswordResetRoute.php` with your email service:
-
-```php
-// Example with PHPMailer
-$mail = new PHPMailer(true);
-$mail->setFrom('noreply@example.com');
-$mail->addAddress($this->email);
-$mail->Subject = 'Password Reset';
-$mail->Body = "Reset link: https://example.com/reset?token={$resetToken}";
-$mail->send();
-```
-
-## Production Checklist
-
-- [ ] Remove `reset_token` and `expires_at` from password reset response
-- [ ] Implement email sending for password reset
-- [ ] Add rate limiting to prevent brute force attacks
-- [ ] Enable email verification
-- [ ] Set up proper CORS headers
-- [ ] Use HTTPS in production
-- [ ] Configure secure JWT key rotation
-- [ ] Add logging and monitoring
-- [ ] Implement account lockout after failed attempts
+The old routes used `tenant_db()` / `db_connection()` and raw SQL, which 17.0 removed. Regenerate the routes
+(delete the old files first; the generator never overwrites) and add the `functions/auth_ep_*.pgsql` files.
+Tokens issued by the old routes were stored in plain text and are not accepted by the new ones; users request
+a new link. See `docs/upgrading/UPGRADE-17.md`.

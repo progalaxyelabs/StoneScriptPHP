@@ -12,92 +12,80 @@ declare(strict_types=1);
  * by hand for your platform's real schema; the defaults below are a
  * starting point, not a finished manifest.
  *
- * ── Two scopes, never merged (owner decision, 2026-08-24 design doc) ──────
+ * ── Two scopes, never merged ─────────────────────────────────────────────
  * 'account' — the REQUESTING IDENTITY's own rows. Every table listed here
- *   MUST have a column that identifies the owning identity (see 'where'
- *   below) — do NOT list a table your platform can't scope to one identity.
+ *   MUST have a column that identifies the owning identity (see
+ *   'scope_column' below) — do NOT list a table you can't scope to one identity.
  * 'tenant'  — one tenant's rows. Every table listed here MUST have a
  *   tenant_id-shaped column. Authorization (is the requester an owner/admin
  *   of THIS tenant?) is enforced by the calling route BEFORE enqueue (see
  *   PostEnqueueDataExportRoute::tenantExportIsAuthorized() — fail-closed by
  *   default), not by this manifest or the worker.
  *
- * ── Per-table entry shape ──────────────────────────────────────────────
- *   'table'   => string, bare SQL identifier, the real table name.
- *   'columns' => string[], bare SQL identifiers, exported IN THIS ORDER.
- *                Keep this an explicit allow-list — never 'SELECT *' — so a
- *                column added later (e.g. an internal risk-score or a
- *                password hash) is not silently exported until a human
- *                deliberately adds it here.
- *   'where'   => string, a single SQL predicate referencing exactly one
- *                bound parameter placeholder: ':requested_by' for an
- *                'account'-scope table, ':tenant_id' for a 'tenant'-scope
- *                table. The worker binds it via PDO named parameters — never
- *                string-interpolates the request value into SQL — AND
- *                (fixed after independent review) asserts the literal
- *                placeholder text is present before running the query,
- *                refusing to export rather than silently dropping the
- *                filter on a typo'd 'where' clause (see
- *                CursorStreamer::assertWhereReferencesBindings()).
- *   'order_by'=> string, bare SQL identifier of a NOT NULL, indexed,
- *                monotonic column (typically the primary key) used for the
- *                worker's server-side cursor (see worker/CursorStreamer) —
- *                required so the streaming FETCH loop can page through the
- *                table in constant memory without an ORDER BY on an
- *                unindexed column forcing a full sort in RAM.
+ * ── Per-table entry shape (the entry's KEY is its CSV section / XLSX sheet name)
+ *   'function'     => string, the PAGE FUNCTION that reads this table, called
+ *                     through Database::fn() as
+ *                     function(p_scope_value TEXT, p_after_key TEXT, p_limit INTEGER).
+ *                     Write it like any other function of your app (in your
+ *                     functions directory, deployed by the gateway). It must
+ *                     filter by p_scope_value (the requester's id for
+ *                     'account', the tenant id for 'tenants'), return only rows
+ *                     whose key is greater than p_after_key (NULL = first
+ *                     page), ordered by the key, at most p_limit rows. See
+ *                     worker/KeysetPager for a complete example.
+ *   'key'          => string, the column the page function orders by: unique,
+ *                     NOT NULL, indexed (typically the primary key).
+ *   'scope_column' => string, a column the page function returns that holds
+ *                     the scope value (the requester id / the tenant id).
+ *                     The worker checks EVERY row against it and fails the
+ *                     job on a mismatch, so a page function with a broken
+ *                     WHERE clause cannot export someone else's rows.
+ *                     Required, except for 'tenants' tables when
+ *                     tenancy_mode is 'db_per_tenant' (the tenant's own
+ *                     database is the boundary there; set it to null when
+ *                     the table has no tenant column).
+ *   'columns'      => string[], the returned columns exported, IN THIS ORDER.
+ *                     Keep this an explicit allow-list so a column added
+ *                     later (e.g. an internal risk score or a password hash)
+ *                     is not exported until a human adds it here.
  */
 return [
     'account' => [
         // Example — replace with this platform's real identity-owned tables.
         // 'identities' => [
-        //     'table'    => 'identities',
-        //     'columns'  => ['id', 'email', 'display_name', 'created_at'],
-        //     'where'    => 'id = :requested_by',
-        //     'order_by' => 'id',
+        //     'function'     => 'export_page_identities',
+        //     'key'          => 'id',
+        //     'scope_column' => 'id',
+        //     'columns'      => ['id', 'email', 'display_name', 'created_at'],
         // ],
     ],
 
     'tenants' => [
         // Example — replace with this platform's real tenant-owned tables.
         // 'orders' => [
-        //     'table'    => 'orders',
-        //     'columns'  => ['id', 'tenant_id', 'total_amount', 'status', 'created_at'],
-        //     'where'    => 'tenant_id = :tenant_id',
-        //     'order_by' => 'id',
+        //     'function'     => 'export_page_orders',
+        //     'key'          => 'id',
+        //     'scope_column' => 'tenant_id',
+        //     'columns'      => ['id', 'total_amount', 'status', 'created_at'],
         // ],
     ],
 
-    // ── Tenant database routing (fixed after independent review) ───────────
-    // The platforms has TWO real tenancy shapes and this generator cannot know
-    // which one a given platform uses:
+    // ── Tenant database routing ─────────────────────────────────────────────
+    // There are TWO tenancy shapes and this generator cannot know which one
+    // this app uses:
     //   'single'        — every tenant's rows live in the SAME database as
-    //                      account data (DB_NAME). This is the default.
-    //   'db_per_tenant' — each tenant gets its OWN Postgres database
-    //                      (typically named "{platform}_{tenant_id}" or
-    //                      similar) on the same server.
+    //                      account data (the main database). This is the default.
+    //   'db_per_tenant' — each tenant has its OWN database. The worker then
+    //                      asks the gateway to route the job's page calls to
+    //                      that tenant's database (by tenant id, the same
+    //                      routing every tenant request uses); it needs
+    //                      DB_MODE=gateway and DB_GATEWAY_TENANT_SCHEMA_NAME.
     // Getting this wrong is silent-data-corruption-shaped: a tenant-scope
-    // job that queries the WRONG database returns an empty (or some OTHER
-    // tenant's) result set and the job still reports 'succeeded' — nothing
-    // about an empty CSV/XLSX file looks like a bug from the outside. So
-    // ExportWorker REFUSES to guess: 'tenancy_mode' must be set explicitly,
-    // and if it's 'db_per_tenant', 'resolve_tenant_database' MUST return a
-    // real database name or the job FAILS LOUDLY (never falls back to
-    // DB_NAME, never emits an empty "success").
+    // job that reads the WRONG database returns an empty (or some OTHER
+    // tenant's) result set and the job still reports 'succeeded'. So
+    // ExportWorker REFUSES to guess: any value other than these two fails the
+    // job loudly.
     'tenancy_mode' => getenv('EXPORT_TENANCY_MODE') ?: 'single', // 'single' | 'db_per_tenant'
-
-    // fn(string $tenantId): ?string — ONLY consulted when tenancy_mode is
-    // 'db_per_tenant'. Return the real Postgres database name that holds
-    // $tenantId's rows (same DB_HOST/DB_PORT/DB_USER/DB_PASSWORD as the
-    // rest of this worker — see WorkerDbConnection's header for the
-    // same-server assumption). Return null if it cannot be resolved (e.g.
-    // the tenant_id doesn't exist) — the worker fails the job loudly rather
-    // than falling back to any default database.
-    'resolve_tenant_database' => function (string $tenantId): ?string {
-        // Example for the "{platform}_{tenant_id}" convention:
-        //   $platform = getenv('DB_GATEWAY_PLATFORM') ?: '';
-        //   return $platform !== '' ? "{$platform}_{$tenantId}" : null;
-        return null;
-    },
 
     // Directory the worker writes finished artifacts into (must exist and
     // be writable by the worker process; NOT web-servable — the future
@@ -105,9 +93,10 @@ return [
     // static directory). Override via EXPORT_ARTIFACT_DIR env var.
     'artifact_dir' => getenv('EXPORT_ARTIFACT_DIR') ?: (ROOT_PATH . 'storage' . DIRECTORY_SEPARATOR . 'exports'),
 
-    // How many rows the streaming cursor FETCHes per batch — bounds PHP-side
-    // memory to "one batch of rows", never "one whole table". 1000 is a safe
-    // default for wide rows; narrow tables can raise it.
+    // Page size: the p_limit passed to each page function — bounds PHP-side
+    // memory (and each gateway response) to "one page of rows", never "one
+    // whole table". 1000 is a safe default for wide rows; narrow tables can
+    // raise it.
     'batch_size' => 1000,
 
     // TRUE per-job row cap (fixed after independent review — the first cut
@@ -119,21 +108,9 @@ return [
     // with an explicit reason.
     'row_cap' => 500000,
 
-    // Postgres-side bounds on the export's open transaction (fixed after
-    // independent review — an unbounded open transaction while streaming a
-    // multi-million-row table can block autovacuum from reclaiming dead
-    // tuples platform-wide, on any database sharing that Postgres server).
-    // statement_timeout bounds any SINGLE DECLARE/FETCH statement;
-    // idle_in_transaction_session_timeout bounds how long the transaction
-    // may sit idle BETWEEN FETCHes (the window where PHP is writing the
-    // previous batch to disk). Both are `SET LOCAL` — scoped to the export
-    // transaction only.
-    'cursor_statement_timeout_ms' => 120000,             // 2 minutes per FETCH
-    'cursor_idle_in_transaction_timeout_ms' => 60000,    // 1 minute of PHP-side write time per batch
 
     // How many jobs a single `bin/export-worker.php --loop` process will
-    // hold in flight at once (owner constraint: the worker must not choke
-    // the platform). Do NOT run more than one worker PROCESS per platform
+    // hold in flight at once (the worker must not choke the platform). Do NOT run more than one worker PROCESS per platform
     // without also raising this — two separate processes each claiming
     // their own jobs multiplies real concurrency past what this cap alone
     // can bound.
@@ -143,10 +120,9 @@ return [
     // abandoned by a crashed/killed worker process and reaped (marked
     // 'failed') — see reap_stale_export_jobs() and
     // ExportWorker::runMaintenance(). Keep this comfortably longer than any
-    // real export could legitimately take (cursor_statement_timeout_ms +
-    // cursor_idle_in_transaction_timeout_ms already bound any single
-    // query/batch, so a much-longer 'running' row is a dead-process signal,
-    // not a slow-but-healthy job).
+    // real export could legitimately take (each page is one short, bounded
+    // function call, so a much-longer 'running' row is a dead-process
+    // signal, not a slow-but-healthy job).
     'stale_running_after_minutes' => 30,
 
     // How long a finished artifact stays downloadable before it is expired

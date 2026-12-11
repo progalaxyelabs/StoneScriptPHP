@@ -13,7 +13,6 @@ use StoneScriptDB\GatewayClient;
 use StoneScriptDB\GatewayException;
 use StoneScriptPHP\Db\DbTransport;
 use StoneScriptPHP\Db\DbTransportException;
-use StoneScriptPHP\Db\DirectTransport;
 use StoneScriptPHP\Db\GatewayTransport;
 use StoneScriptPHP\Db\PgandroidTransport;
 use StoneScriptPHP\Binding\TypedArray;
@@ -26,7 +25,7 @@ class Database
 
     /**
      * The active database transport, resolved once per process from
-     * Env::$DB_MODE (gateway | direct | pgandroid — default gateway). Every
+     * Env::$DB_MODE (gateway | pgandroid — default gateway). Every
      * Database::fn() call dispatches through this. See
      * src/Db/DbTransport.php and initConnection() below.
      */
@@ -55,7 +54,7 @@ class Database
     }
 
     /**
-     * Resolve the active DbTransport from Env::$DB_MODE (gateway | direct |
+     * Resolve the active DbTransport from Env::$DB_MODE (gateway |
      * pgandroid — default gateway). Resolved once and cached for the life
      * of the process, same as the old single-GatewayClient behavior.
      */
@@ -68,17 +67,14 @@ class Database
         $env = Env::get_instance();
 
         // Env::__construct() already fails loud at boot on an unrecognized
-        // DB_MODE (see Env.php) — this match() has no `default` arm on
-        // purpose so a value that somehow slips past that check (e.g. a
-        // hand-built Env test double) still fails loud here instead of
-        // silently resolving to null.
+        // DB_MODE (see Env.php) — this match()'s `default` arm throws, so a
+        // value that somehow slips past that check (e.g. a hand-built Env
+        // test double) still fails loud here instead of silently resolving
+        // to a transport.
         $this->transport = match ($env->DB_MODE) {
             'gateway' => $this->buildGatewayTransport($env),
-            'direct' => $this->buildDirectTransport($env),
             'pgandroid' => new PgandroidTransport(),
-            default => throw new Exception(
-                "Unknown DB_MODE '{$env->DB_MODE}'. Must be one of: gateway, direct, pgandroid."
-            ),
+            default => throw new Exception(Env::dbModeError($env->DB_MODE)),
         };
     }
 
@@ -127,31 +123,6 @@ class Database
     }
 
     /**
-     * Build the direct (PDO) transport. DB_NAME is validated lazily here —
-     * same pattern DB_GATEWAY_SCHEMA_NAME already uses for gateway mode —
-     * rather than eagerly in Env, so booting with DB_MODE=direct doesn't
-     * require every direct-mode var to be set until a Database::fn() call
-     * actually happens.
-     */
-    private function buildDirectTransport(Env $env): DirectTransport
-    {
-        if (empty($env->DB_NAME)) {
-            throw new Exception(
-                'DB_NAME is required for DB_MODE=direct. ' .
-                'Add it to your .env file (e.g. DB_NAME=myapp_main).'
-            );
-        }
-
-        return new DirectTransport(
-            $env->DB_HOST,
-            $env->DB_PORT,
-            $env->DB_NAME,
-            $env->DB_USER,
-            $env->DB_PASSWORD
-        );
-    }
-
-    /**
      * Get the active transport, initializing the connection on first use.
      *
      * @return DbTransport
@@ -183,7 +154,7 @@ class Database
     /**
      * Get the gateway client for advanced operations (tenant-schema
      * routing via setTenantId(), provisioning). Only usable when
-     * DB_MODE=gateway — direct/pgandroid have no equivalent concept.
+     * DB_MODE=gateway — pgandroid has no equivalent concept.
      *
      * @return GatewayClient
      * @throws Exception If Database::fake() is active (no real client in
@@ -206,7 +177,7 @@ class Database
             throw new Exception(
                 'Database::getGatewayClient() is only usable when DB_MODE=gateway (current transport: ' .
                 get_class($transport) . '). Tenant-schema routing via setTenantId() and provisioning ' .
-                '(createDatabase/migrateV2/...) are gateway-specific concepts with no direct/pgandroid equivalent.'
+                '(createDatabase/migrateV2/...) are gateway-specific concepts with no pgandroid equivalent.'
             );
         }
 
@@ -218,8 +189,8 @@ class Database
      * (DB_MODE=gateway) and Database::fake() is not active. Lets
      * tenant-routing middleware (GatewayTenantMiddleware, StoreAccessMiddleware)
      * skip gateway-specific operations (setTenantId(), provisioning) on
-     * DB_MODE=direct/pgandroid, where "route this request to a different
-     * physical tenant database" has no equivalent — those transports talk to
+     * DB_MODE=pgandroid, where "route this request to a different
+     * physical tenant database" has no equivalent — that transport talks to
      * exactly one database already (see getGatewayClient()'s docblock for
      * the same reasoning). The tenant-routing middleware is wired for every
      * DB_MODE, so it needs a way to ask "should I even try" instead of assuming a
@@ -492,7 +463,7 @@ class Database
             throw new Exception("Database function call failed: " . \StoneScriptPHP\Persistence\LogSanitizer::sanitize($e->getMessage()), $e->getCode(), $e);
         } catch (DbTransportException $e) {
             // Transport-agnostic equivalent of the GatewayException handling
-            // above — DB_MODE=direct/pgandroid get the exact same
+            // above — DB_MODE=pgandroid gets the exact same
             // "connection failure -> 503, else -> wrapped 500" translation
             // gateway mode already has. See DbTransportException's docblock.
             log_debug(__METHOD__ . " Transport error: " . \StoneScriptPHP\Persistence\LogSanitizer::sanitize($e->getMessage()));
@@ -610,23 +581,6 @@ class Database
         $response = self::$fakeResponses[$function_name];
 
         return $response instanceof \Closure ? $response($params) : $response;
-    }
-
-    /**
-     * Execute a raw SQL query (DEPRECATED - Gateway mode only).
-     *
-     * @deprecated StoneScriptPHP v3+ uses gateway-only mode. Use PostgreSQL functions instead.
-     * @param string $sql The SQL query to execute
-     * @return array The result rows
-     * @throws Exception Always throws in gateway mode
-     */
-    public static function internal_query($sql): array
-    {
-        throw new Exception(
-            'internal_query() is not available in gateway mode. ' .
-            'StoneScriptPHP v3+ uses gateway-only architecture. ' .
-            'Please create PostgreSQL functions in src/postgresql/functions/ instead.'
-        );
     }
 
     public static function result_as_object(string $function_name, array $rows, string $class)

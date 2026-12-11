@@ -9,9 +9,8 @@
 -- Call periodically (the generated ExportWorker calls this once per
 -- claim-and-drain pass — see ExportWorker::runMaintenance() — cheap: a
 -- single indexed UPDATE). p_stale_after should be comfortably longer than
--- any real export could legitimately take; the worker's own
--- cursor_statement_timeout_ms/idle_in_transaction bounds (see
--- CursorStreamer) keep a genuinely stuck query from running forever, so a
+-- any real export could legitimately take; every page of an export is one
+-- short, bounded function call (see KeysetPager), so a
 -- 'running' row older than this is a worker-process-died signal, not a
 -- slow-but-healthy job.
 -- p_stale_after is TEXT, not INTERVAL — `php stone generate model`'s SQL

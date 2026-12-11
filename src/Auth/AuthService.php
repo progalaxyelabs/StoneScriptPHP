@@ -10,7 +10,8 @@ use Firebase\JWT\Key;
  * Dual-mode authentication service
  *
  * STANDALONE MODE (default):
- * - Uses local database for user storage
+ * - Stores users and refresh tokens through the framework's auth_sa_* PostgreSQL functions
+ *   (Database::fn; activate with `php stone gateway:migrate-vendor-main --only=StandaloneAuth`)
  * - Generates JWT locally
  * - Perfect for OSS users
  *
@@ -25,7 +26,11 @@ class AuthService
     private ?StandaloneAuth $standaloneAuth = null;
     private ?CentralizedAuth $centralizedAuth = null;
 
-    public function __construct($dbConnection = null, array $config = [])
+    /**
+     * 17.0: there is no database-connection argument any more. Standalone mode reads and writes through
+     * Database::fn(); an old `new AuthService($pdo, $config)` call fails with a TypeError at boot.
+     */
+    public function __construct(array $config = [])
     {
         // Detect mode from environment (defaults to standalone)
         $this->mode = getenv('AUTH_MODE') ?: 'standalone';
@@ -33,7 +38,7 @@ class AuthService
         if ($this->mode === 'centralized') {
             $this->centralizedAuth = new CentralizedAuth($config);
         } else {
-            $this->standaloneAuth = new StandaloneAuth($dbConnection, $config);
+            $this->standaloneAuth = new StandaloneAuth($config);
         }
     }
 
@@ -108,21 +113,23 @@ class AuthService
 
 /**
  * Standalone Authentication Implementation
- * Self-contained, works out-of-the-box for OSS users
+ * Self-contained, works out-of-the-box for OSS users.
+ *
+ * Storage is the framework's StandaloneAuth schema (src/Auth/StandaloneAuth/Schema): two tables and one
+ * single-purpose PostgreSQL function per operation, called through Database::fn(). Refresh tokens are stored
+ * as SHA-256 hashes only. The schema is NOT created at runtime; activate it once with
+ * `php stone gateway:migrate-vendor-main --only=StandaloneAuth`.
  */
 class StandaloneAuth
 {
-    private $db;
     private ?string $jwtSecret;
     private ?string $jwtPrivateKey;
     private ?string $jwtPublicKey;
     private int $accessTokenTTL = 900; // 15 minutes
     private int $refreshTokenTTL = 15552000; // 180 days
 
-    public function __construct($dbConnection, array $config = [])
+    public function __construct(array $config = [])
     {
-        $this->db = $dbConnection;
-
         // JWT can use either secret (HS256) or RSA keys (RS256).
         // Route through Env::secret() so these flow through the central
         // resolution chain (env -> *_FILE -> /run/secrets) instead of a
@@ -136,38 +143,12 @@ class StandaloneAuth
             $this->jwtSecret = bin2hex(random_bytes(32));
             log_error("Warning: Using auto-generated JWT secret. Set JWT_SECRET env var for production.");
         }
-
-        $this->ensureTablesExist();
     }
 
-    /**
-     * Create auth tables if they don't exist
-     */
-    private function ensureTablesExist(): void
+    /** Refresh tokens are looked up and stored by this hash only; the raw token never reaches the database. */
+    private static function tokenHash(string $refreshToken): string
     {
-        // Create users table
-        $this->db->exec("
-            CREATE TABLE IF NOT EXISTS users (
-                id SERIAL PRIMARY KEY,
-                email VARCHAR(255) UNIQUE NOT NULL,
-                password_hash VARCHAR(255) NOT NULL,
-                name VARCHAR(255),
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ");
-
-        // Create refresh_tokens table
-        $this->db->exec("
-            CREATE TABLE IF NOT EXISTS refresh_tokens (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                token VARCHAR(512) UNIQUE NOT NULL,
-                expires_at TIMESTAMP NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            )
-        ");
+        return hash('sha256', $refreshToken);
     }
 
     /**
@@ -244,19 +225,17 @@ class StandaloneAuth
      */
     public function login(string $email, string $password): array
     {
-        // Find user
-        $stmt = $this->db->prepare("SELECT * FROM users WHERE email = ?");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $row = \StoneScriptPHP\Database::fn('auth_sa_find_user_by_email', [$email])[0] ?? null;
 
-        if (!$user) {
+        if (!$row) {
             return ['error' => 'Invalid credentials'];
         }
 
-        // Verify password
-        if (!password_verify($password, $user['password_hash'])) {
+        if (!password_verify($password, (string) $row['o_password_hash'])) {
             return ['error' => 'Invalid credentials'];
         }
+
+        $user = ['id' => $row['o_id'], 'email' => $row['o_email'], 'name' => $row['o_name']];
 
         // Generate tokens
         $accessToken = $this->generateAccessToken($user);
@@ -274,24 +253,14 @@ class StandaloneAuth
      */
     public function register(string $email, string $password, ?string $name = null): array
     {
-        // Check if user exists
-        $stmt = $this->db->prepare("SELECT id FROM users WHERE email = ?");
-        $stmt->execute([$email]);
-        if ($stmt->fetch()) {
+        // One call checks and inserts: no row back means the email is already registered.
+        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+        $created = \StoneScriptPHP\Database::fn('auth_sa_create_user', [$email, $passwordHash, $name])[0] ?? null;
+        if (!$created) {
             return ['error' => 'Email already registered'];
         }
 
-        // Create user
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
-        $stmt = $this->db->prepare("
-            INSERT INTO users (email, password_hash, name)
-            VALUES (?, ?, ?)
-            RETURNING id
-        ");
-        $stmt->execute([$email, $passwordHash, $name]);
-        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
-
-        $userId = $result['id'];
+        $userId = $created['o_id'];
         $user = [
             'id' => $userId,
             'email' => $email,
@@ -314,24 +283,16 @@ class StandaloneAuth
      */
     public function refresh(string $refreshToken): array
     {
-        // Find refresh token
-        $stmt = $this->db->prepare("
-            SELECT rt.*, u.*
-            FROM refresh_tokens rt
-            JOIN users u ON rt.user_id = u.id
-            WHERE rt.token = ? AND rt.expires_at > NOW()
-        ");
-        $stmt->execute([$refreshToken]);
-        $result = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $result = \StoneScriptPHP\Database::fn('auth_sa_find_refresh_token_user', [self::tokenHash($refreshToken)])[0] ?? null;
 
         if (!$result) {
             return ['error' => 'Invalid or expired refresh token'];
         }
 
         $user = [
-            'id' => $result['user_id'],
-            'email' => $result['email'],
-            'name' => $result['name'],
+            'id' => $result['o_user_id'],
+            'email' => $result['o_email'],
+            'name' => $result['o_name'],
         ];
 
         // Generate new access token
@@ -348,9 +309,7 @@ class StandaloneAuth
      */
     public function logout(string $refreshToken): array
     {
-        // Delete refresh token
-        $stmt = $this->db->prepare("DELETE FROM refresh_tokens WHERE token = ?");
-        $stmt->execute([$refreshToken]);
+        \StoneScriptPHP\Database::fn('auth_sa_delete_refresh_token', [self::tokenHash($refreshToken)]);
 
         return ['success' => true];
     }
@@ -384,13 +343,9 @@ class StandaloneAuth
     private function generateRefreshToken(array $user): string
     {
         $token = bin2hex(random_bytes(32));
-        $expiresAt = date('Y-m-d H:i:s', time() + $this->refreshTokenTTL);
+        $expiresAt = gmdate('Y-m-d\TH:i:s\Z', time() + $this->refreshTokenTTL);
 
-        $stmt = $this->db->prepare("
-            INSERT INTO refresh_tokens (user_id, token, expires_at)
-            VALUES (?, ?, ?)
-        ");
-        $stmt->execute([$user['id'], $token, $expiresAt]);
+        \StoneScriptPHP\Database::fn('auth_sa_store_refresh_token', [$user['id'], self::tokenHash($token), $expiresAt]);
 
         return $token;
     }

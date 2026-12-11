@@ -37,26 +37,22 @@ class Env
     // Absolute session cap (family lifetime), fixed at login and never slid by rotation. Default 180 days.
     public int $REFRESH_TOKEN_SESSION_MAX_SECONDS = 15552000;
 
-    // Database transport mode: gateway (default) | direct | pgandroid.
+    // Database transport mode: gateway (default) | pgandroid.
     // Selects the DbTransport implementation Database::fn() dispatches
     // through — see src/Db/DbTransport.php. Validated at boot (constructor,
     // below); an unrecognized value fails loud rather than surfacing as a
     // confusing error deep inside Database::initConnection().
+    // DB_MODE=direct was removed in 17.0 and is refused at boot (see dbModeError()).
     public string $DB_MODE = 'gateway';
+
+    /** The transports Database::fn() can dispatch through. */
+    public const DB_MODES = ['gateway', 'pgandroid'];
 
     // Row-to-model hydration: legacy (default in 12.x; SQL NULL into a non-nullable
     // model property becomes ''/0/false, with a deprecation notice) | strict (NULL stays
     // NULL, a NULL for a non-nullable property throws, values are converted explicitly).
     // See StoneScriptPHP\Database\RowHydrator. strict becomes the default in the next major.
     public string $DB_HYDRATION_MODE = 'legacy';
-
-    // Database - Direct Connection (DB_MODE=direct only). Needs the
-    // pdo_pgsql PHP extension. Ignored in gateway/pgandroid mode.
-    public string $DB_HOST = 'localhost';
-    public int $DB_PORT = 5432;
-    public string $DB_NAME = '';
-    public string $DB_USER = 'postgres';
-    public ?string $DB_PASSWORD = null;
 
     // Database - Gateway Connection (Required in v3+)
     public string $DB_GATEWAY_URL;
@@ -206,9 +202,8 @@ class Env
      *
      * Note: these are also covered by the typed properties above; they are
      * listed here so the boot-time validation is explicit and auditable.
-     * DB_MODE=direct / pgandroid have no eager entry here — their own
-     * required config (DB_NAME for direct; nothing for pgandroid, whose
-     * bridge is host-provided) is validated lazily inside
+     * DB_MODE=pgandroid has no eager entry here — its bridge is
+     * host-provided and is validated lazily inside
      * Database::initConnection(), the same pattern DB_GATEWAY_SCHEMA_NAME
      * already uses for gateway mode (see Database.php).
      *
@@ -372,26 +367,37 @@ class Env
         return self::$_instance?->bootFailure;
     }
 
+    /**
+     * The boot error for a DB_MODE value that is not a supported transport.
+     * DB_MODE=direct (removed in 17.0) gets a message that names the replacement.
+     */
+    public static function dbModeError(string $mode): string
+    {
+        if (strtolower(trim($mode)) === 'direct') {
+            return "DB_MODE=direct was removed in StoneScriptPHP 17.0: the framework no longer opens its own "
+                . "PostgreSQL connection. Set DB_MODE=gateway (the default) and point DB_GATEWAY_URL / "
+                . "DB_GATEWAY_PLATFORM at a StoneScriptDB gateway; every Database::fn() call goes through it. "
+                . "See docs/upgrading/UPGRADE-17.md.";
+        }
+        return sprintf("Invalid DB_MODE '%s'. Must be one of: %s.", $mode, implode(', ', self::DB_MODES));
+    }
+
     private function validate(): void
     {
-        // DB_MODE selects the database transport (gateway | direct |
-        // pgandroid). Fail loud at boot on an unrecognized value — same
-        // discipline as the required-secret checks below — instead of
-        // deferring to a confusing failure deep inside
-        // Database::initConnection().
-        $validDbModes = ['gateway', 'direct', 'pgandroid'];
-        if (!in_array($this->DB_MODE, $validDbModes, true)) {
-            throw new Exception(sprintf(
-                "Invalid DB_MODE '%s'. Must be one of: %s.",
-                $this->DB_MODE,
-                implode(', ', $validDbModes)
-            ));
+        // DB_MODE selects the database transport (gateway | pgandroid).
+        // Fail loud at boot on an unrecognized value — same discipline as
+        // the required-secret checks below — instead of deferring to a
+        // confusing failure deep inside Database::initConnection(). The
+        // removed DB_MODE=direct gets its own message naming the replacement:
+        // it must never fall back silently to another transport.
+        if (!in_array($this->DB_MODE, self::DB_MODES, true)) {
+            throw new Exception(self::dbModeError($this->DB_MODE));
         }
 
         // Validate required secrets/config are present and non-empty.
         // Fail fast at boot with a clear message instead of a silent runtime 500.
         // Only DB_MODE=gateway (the default) has eager requirements here —
-        // direct/pgandroid validate their own connection config lazily in
+        // pgandroid validates its own bridge lazily in
         // Database::initConnection() (see requiredSecrets docblock above).
         if ($this->DB_MODE === 'gateway') {
             foreach ($this->requiredSecrets as $required) {

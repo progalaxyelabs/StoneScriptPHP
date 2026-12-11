@@ -170,11 +170,11 @@ final class NoPgDetailLeakTest extends TestCase
         $this->assertStringContainsString('query_failed', $line);
     }
 
-    public function testDirectTransportFailureDropsDriverTextAndChain(): void
+    public function testTransportDriverFailureDropsDriverTextAndChain(): void
     {
         $pdo = new \PDOException('SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "users_email_key" DETAIL:  Key (email)=(jane.sentinel@example.test) already exists. User +919876500123 exists');
         $pdo->errorInfo = ['23505', 7, 'x'];
-        $e = DbTransportException::fromDriverFailure('Direct database function call failed', $pdo, false);
+        $e = DbTransportException::fromDriverFailure('pgandroid bridge call failed', $pdo, false);
 
         $this->assertNull($e->getPrevious());
         $this->assertSame('23505', $e->getSqlState());

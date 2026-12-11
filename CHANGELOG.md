@@ -5,7 +5,49 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [17.0.0] - 2026-12-11
+
+MAJOR. One database API: `Database::fn()`. No framework class builds SQL in PHP or opens its own PostgreSQL
+connection; the only direct connection left is the deploy-time `validate schema-contract` CLI. See
+`docs/upgrading/UPGRADE-17.md` for every item with a before/after example.
+
+### Removed
+- `DB_MODE=direct` and `DirectTransport`; `DB_MODE=direct` now fails at boot naming the gateway. `Env` no longer reads
+  `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`.
+- `TenantQueryBuilder`, `TenantConnectionManager`, `DbConnectionPool`, `StoneScriptPHP\Migrations`, and the helpers
+  `tenant_db()`, `db_connection()`, `db_set_config()`, `db_pool_stats()`.
+- `TenantResolver` strategies `header`, `subdomain`, `domain`, `route` (they let request input choose the tenant), and
+  its PDO/table constructor arguments.
+- `php stone tenant:create|list|status|migrate|seed|suspend|activate` (exit 2, name the replacement).
+- Unused `mobile-otp` auth templates and stale email-password template leftovers.
+- `Database::internal_query()` (it only ever threw).
+- Data-export worker scaffold: `WorkerDbConnection` and `CursorStreamer`, and the manifest keys `table`, `where`,
+  `order_by`, `resolve_tenant_database`, `cursor_statement_timeout_ms`, `cursor_idle_in_transaction_timeout_ms`.
+
+### Changed
+- `AuthService` standalone mode: `new AuthService($config)`; schema ships as vendor schema `StandaloneAuth`
+  (`auth_standalone_*` tables, `auth_sa_*` functions); refresh tokens stored hashed. Copy script for old data in
+  `docs/upgrading/sql/`.
+- `auth_load()`, `auth_load_fn()`, `auth_load_merge()` and `UserLoader` take no PDO.
+- `seed rbac` stages migration/function files; `create:admin` calls `rbac_create_super_admin` through `Database::fn()`.
+- `generate auth:email-password` writes six `auth_ep_*` functions; the routes call only `Database::fn()` and store
+  tokens hashed. The reset route returns the reset token only when `APP_ENV=development`.
+- `generate data-export`: the worker reads each table through a page function you write, called through
+  `Database::fn()` one page at a time (keyset pagination, `KeysetPager`). Every row is checked against the job's
+  scope (`scope_column`); `db_per_tenant` exports are routed by the gateway by tenant id.
+- `TenantResolver` keeps the 16.2.2 tenant-claim rule: it reads exactly the claims `TenantClaimPolicy` strips.
+
+### Added
+- `tests/Unit/OneDatabaseApiGuardTest`: fails the build when code outside `src/Db/` runs SQL itself.
+
+### Security
+- The StandaloneAuth copy script must run before the app serves any 17.0 traffic, with the 16.x app stopped. It
+  locks the 17.0 tables and refuses when they hold any account it did not copy (17.0 numbers accounts from 1, so a
+  17.0 sign-up could otherwise receive an old account's id, data or sessions). It copies refresh tokens only for
+  accounts copied in the same run, so a re-run never revives a logged-out session or a deleted account.
+- Emails are unique regardless of case: `auth_ep_register` and `rbac_create_super_admin` check `lower(email)` under
+  an advisory lock, and the base users migration adds a unique `lower(email)` index (a plain index plus a warning
+  where case-variant duplicates already exist; UPGRADE-17 shows how to find and merge them).
 
 ## [16.2.2] - 2026-12-11
 

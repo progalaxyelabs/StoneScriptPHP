@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use StoneScriptPHP\Env;
 
 /**
- * Unit tests for Env::$DB_MODE (gateway | direct | pgandroid) — boot-time
+ * Unit tests for Env::$DB_MODE (gateway | pgandroid) — boot-time
  * mode selection + validation added alongside the pluggable DbTransport
  * refactor (see src/Db/DbTransport.php).
  *
@@ -63,17 +63,47 @@ final class EnvDbModeTest extends TestCase
         $this->assertSame('gateway', $env->DB_MODE);
     }
 
-    public function test_db_mode_direct_boots_without_gateway_secrets(): void
+    /**
+     * DB_MODE=direct was removed in 17.0. An old .env that still sets it must
+     * stop the boot with a message naming the replacement; it must never fall
+     * back to another transport silently.
+     */
+    public function test_db_mode_direct_is_refused_at_boot_naming_the_gateway(): void
     {
         $this->setEnv('DB_MODE', 'direct');
-        $this->unsetEnv('DB_GATEWAY_URL');
-        $this->unsetEnv('DB_GATEWAY_PLATFORM');
+        $this->setEnv('DB_GATEWAY_URL', 'http://gateway:9000');
+        $this->setEnv('DB_GATEWAY_PLATFORM', 'testplatform');
         $this->resetSingleton();
 
-        // Must NOT throw — direct mode has no eager gateway requirement.
-        $env = Env::get_instance();
+        try {
+            Env::get_instance();
+            $this->fail('DB_MODE=direct must be refused at boot');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('DB_MODE=direct was removed', $e->getMessage());
+            $this->assertStringContainsString('DB_MODE=gateway', $e->getMessage());
+            $this->assertStringContainsString('UPGRADE-17.md', $e->getMessage());
+        }
+    }
 
-        $this->assertSame('direct', $env->DB_MODE);
+    public function test_db_mode_direct_is_refused_even_with_odd_casing_and_spaces(): void
+    {
+        $this->setEnv('DB_MODE', ' Direct ');
+        $this->setEnv('DB_GATEWAY_URL', 'http://gateway:9000');
+        $this->setEnv('DB_GATEWAY_PLATFORM', 'testplatform');
+        $this->resetSingleton();
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('DB_MODE=direct was removed');
+
+        Env::get_instance();
+    }
+
+    public function test_removed_direct_connection_settings_are_no_longer_read(): void
+    {
+        foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'] as $gone) {
+            $this->assertFalse(property_exists(Env::class, $gone), "$gone belonged to DB_MODE=direct and must be gone");
+        }
+        $this->assertSame(['gateway', 'pgandroid'], Env::DB_MODES);
     }
 
     public function test_db_mode_pgandroid_boots_without_gateway_or_db_secrets(): void
@@ -96,46 +126,8 @@ final class EnvDbModeTest extends TestCase
         $this->resetSingleton();
 
         $this->expectException(\Exception::class);
-        $this->expectExceptionMessageMatches("/Invalid DB_MODE 'bogus-mode'.*gateway, direct, pgandroid/");
+        $this->expectExceptionMessageMatches("/Invalid DB_MODE 'bogus-mode'.*gateway, pgandroid\\./");
 
         Env::get_instance();
-    }
-
-    public function test_direct_mode_connection_vars_resolve_from_env(): void
-    {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->setEnv('DB_HOST', 'db.internal');
-        $this->setEnv('DB_PORT', '5433');
-        $this->setEnv('DB_NAME', 'myapp_main');
-        $this->setEnv('DB_USER', 'myapp_user');
-        $this->setEnv('DB_PASSWORD', 'secret');
-        $this->resetSingleton();
-
-        $env = Env::get_instance();
-
-        $this->assertSame('db.internal', $env->DB_HOST);
-        $this->assertSame(5433, $env->DB_PORT);
-        $this->assertSame('myapp_main', $env->DB_NAME);
-        $this->assertSame('myapp_user', $env->DB_USER);
-        $this->assertSame('secret', $env->DB_PASSWORD);
-    }
-
-    public function test_direct_mode_connection_vars_have_sane_defaults(): void
-    {
-        $this->setEnv('DB_MODE', 'direct');
-        $this->unsetEnv('DB_HOST');
-        $this->unsetEnv('DB_PORT');
-        $this->unsetEnv('DB_NAME');
-        $this->unsetEnv('DB_USER');
-        $this->unsetEnv('DB_PASSWORD');
-        $this->resetSingleton();
-
-        $env = Env::get_instance();
-
-        $this->assertSame('localhost', $env->DB_HOST);
-        $this->assertSame(5432, $env->DB_PORT);
-        $this->assertSame('', $env->DB_NAME);
-        $this->assertSame('postgres', $env->DB_USER);
-        $this->assertNull($env->DB_PASSWORD);
     }
 }

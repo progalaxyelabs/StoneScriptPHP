@@ -177,13 +177,13 @@ class TenantClaimPolicyCoverageTest extends TestCase
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
         (new JwtAuthMiddleware($handler))->handle(['route' => ['is_public' => false]], fn ($r) => null);
         $this->assertNotNull(AuthContext::getUser());
-        $this->assertNull((new TenantResolver(null, ['jwt']))->resolve([]));
+        $this->assertNull((new TenantResolver(['jwt']))->resolve([]));
 
         // control: the same aliases on this platform's token do resolve
         AuthContext::clear();
         $own = $this->staticHandler(['identity_id' => 'id-1', 'platform_code' => 'platform-a', 'tid' => 't-7', 'tdb' => 'db_7']);
         (new JwtAuthMiddleware($own))->handle(['route' => ['is_public' => false]], fn ($r) => null);
-        $tenant = (new TenantResolver(null, ['jwt']))->resolve([]);
+        $tenant = (new TenantResolver(['jwt']))->resolve([]);
         $this->assertNotNull($tenant);
         $this->assertSame('t-7', $tenant->id);
     }

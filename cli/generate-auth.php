@@ -197,6 +197,31 @@ if ($provider === 'email-password') {
             echo "  ✓ Created: $routeName\n";
         }
     }
+
+    // The routes reach the database only through Database::fn(): one PostgreSQL function per operation.
+    $functionsDir = sspUseNestedMainLayout(SRC_PATH)
+        ? SRC_PATH . 'postgresql' . DIRECTORY_SEPARATOR . 'main' . DIRECTORY_SEPARATOR . 'postgresql' . DIRECTORY_SEPARATOR . 'functions'
+        : SRC_PATH . 'postgresql' . DIRECTORY_SEPARATOR . 'functions';
+    if (!is_dir($functionsDir) && !mkdir($functionsDir, 0755, true) && !is_dir($functionsDir)) {
+        echo "Error: Failed to create functions directory: $functionsDir\n";
+        exit(1);
+    }
+    $functionTemplates = glob($routeTemplatesPath . 'email-password' . DIRECTORY_SEPARATOR . 'functions' . DIRECTORY_SEPARATOR . '*.pgsql') ?: [];
+    if ($functionTemplates === []) {
+        echo "❌ Error: No function templates found for email-password\n";
+        exit(1);
+    }
+    echo "\n→ Creating database functions...\n";
+    foreach ($functionTemplates as $functionTemplate) {
+        $functionName = basename($functionTemplate);
+        $functionDestination = $functionsDir . DIRECTORY_SEPARATOR . $functionName;
+        if (file_exists($functionDestination)) {
+            echo "  Skipped (already exists): $functionName\n";
+            continue;
+        }
+        copy($functionTemplate, $functionDestination);
+        echo "  ✓ Created: $functionName\n";
+    }
 } elseif (in_array($provider, ['google', 'linkedin', 'apple'])) {
     $providerCap = ucfirst($provider);
     $routeName = $providerCap . 'OauthRoute.php';
