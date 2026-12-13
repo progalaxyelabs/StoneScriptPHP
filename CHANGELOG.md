@@ -5,6 +5,18 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.1.0] - 2026-12-13
+
+MINOR. Additive: new projects only; existing projects change nothing until they regenerate and migrate.
+
+### Added
+- `php stone generate tenant-governance`: the `_tenant_memberships_protect_creator()` template now lets the
+  stonescriptdb-gateway 5.3.0+ test-data cleanup remove a whole test tenant. It honours the transaction-local setting
+  `gateway.cleanup_removal` only when its value is exactly `<current database>:tenant_memberships:<deleted row's tenant id>`
+  and the tenant is `deprovisioning`. Every other path still raises `tenant_creator_row_undeletable`. A platform opts in by
+  listing `<db>:tenant_memberships:trg_protect_tenant_creator` in the gateway's `GATEWAY_CLEANUP_TRIGGER_TABLES`
+  (upgrade the gateway to 5.3.0 + set the env, then migrate the function). Every other DELETE trigger on the table, such as `trg_audit_tenant_memberships`, must be listed too. The tenants lookup is evaluated only when the signal matches, so projects without tenancy-core are unaffected.
+
 ## [17.0.0] - 2026-12-11
 
 MAJOR. One database API: `Database::fn()`. No framework class builds SQL in PHP or opens its own PostgreSQL

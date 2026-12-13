@@ -138,6 +138,18 @@ class GenerateTenantGovernanceCommandTest extends TestCase
         $protectCreatorFn = file_get_contents($mainBase . 'functions/_tenant_memberships_protect_creator.pgsql');
         $this->assertStringContainsString('tenant_creator_row_undeletable', $protectCreatorFn);
         $this->assertStringContainsString("current_setting('stonescriptphp.tenant_purge_in_progress', true) = 'on'", $protectCreatorFn);
+        // Gateway test-data cleanup (task #10904): honoured only for THIS
+        // database + table + the deleted row's tenant, and only while the
+        // tenant is 'deprovisioning'; never a bare non-empty check.
+        $this->assertStringContainsString("current_setting('gateway.cleanup_removal', true)", $protectCreatorFn);
+        $this->assertStringContainsString("= current_database() || ':tenant_memberships:' || OLD.tenant_id::text", $protectCreatorFn);
+        $this->assertStringContainsString("t.tenant_provisioning_status = 'deprovisioning'", $protectCreatorFn);
+        $this->assertStringNotContainsString("cleanup_removal', true), '') <> ''", $protectCreatorFn);
+        $this->assertLessThan(
+            strpos($protectCreatorFn, "IF TG_OP = 'DELETE' AND OLD.is_tenant_creator"),
+            strpos($protectCreatorFn, "gateway.cleanup_removal', true)", strpos($protectCreatorFn, 'RETURNS trigger')),
+            'the cleanup branch sits before the creator refusal'
+        );
         // The UPDATE branch (is_tenant_creator flag immutability) must
         // remain unconditional — never bypassable, not even by the purge GUC.
         $this->assertStringContainsString('tenant_creator_flag_immutable', $protectCreatorFn);
