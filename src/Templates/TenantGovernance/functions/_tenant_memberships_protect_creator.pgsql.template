@@ -50,9 +50,40 @@
 --    this project's DB_GATEWAY_PLATFORM at generation time; if that could
 --    not be detected, it resolves to a placeholder role name that will
 --    simply never match any real `current_user` (safe no-op, not a bypass).
+--
+-- THIRD authorization (stonescriptdb-gateway 5.3.0+ test-data cleanup):
+-- the gateway's cleanup scope removes a whole TEST tenant it has already
+-- proven is test data. Only for a table the SERVER lists
+-- (GATEWAY_CLEANUP_TRIGGER_TABLES=<db>:tenant_memberships:trg_protect_tenant_creator)
+-- it sets the transaction-local setting `gateway.cleanup_removal` (SET LOCAL,
+-- gone at commit/rollback) in the delete transaction, with the value
+-- '<database>:tenant_memberships:<tenant id>'. We accept it ONLY when the value
+-- names THIS database, THIS table and the tenant of the row being deleted,
+-- AND the tenant is marked 'deprovisioning' (the gateway marks it before any
+-- row moves). A signal for another table or tenant, or on a live tenant,
+-- opens nothing. Honest limit: a session that can run SQL in this database can
+-- still forge the exact value while a tenant is 'deprovisioning'. Deploy order:
+-- upgrade the gateway to 5.3.0 and set the env (db:table:trigger form), then
+-- migrate this function. Every user DELETE trigger on the table must be listed
+-- (e.g. a `php stone generate audit` trg_audit_tenant_memberships too), or the
+-- table stays refused. Needs tenancy-core (tenants.tenant_provisioning_status)
+-- only for the cleanup path.
 CREATE OR REPLACE FUNCTION _tenant_memberships_protect_creator()
 RETURNS trigger AS $$
 BEGIN
+    IF TG_OP = 'DELETE'
+       AND COALESCE(current_setting('gateway.cleanup_removal', true), '')
+           = current_database() || ':tenant_memberships:' || OLD.tenant_id::text THEN
+        -- Nested on purpose: the tenants lookup is only planned once a matching
+        -- signal is present, so a project WITHOUT tenancy-core (no
+        -- tenant_provisioning_status column) never evaluates it and every
+        -- other UPDATE/DELETE on this table keeps working.
+        IF EXISTS (SELECT 1 FROM tenants t
+                    WHERE t.uuid = OLD.tenant_id AND t.tenant_provisioning_status = 'deprovisioning') THEN
+            RETURN OLD;
+        END IF;
+    END IF;
+
     IF TG_OP = 'DELETE' AND OLD.is_tenant_creator THEN
         IF current_setting('stonescriptphp.tenant_purge_in_progress', true) = 'on'
            OR current_user = '__AUDIT_OWNER_ROLE__' THEN
