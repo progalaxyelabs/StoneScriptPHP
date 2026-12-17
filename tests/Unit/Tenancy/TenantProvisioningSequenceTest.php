@@ -388,9 +388,17 @@ final class TenantProvisioningSequenceTest extends TestCase
         $this->assertSame('provisioning_failed', $this->main->tenants[$tenantId]['status']);
     }
 
+    public function test_an_empty_tenant_name_provisions_an_unnamed_tenant(): void
+    {
+        $result = $this->sequence()->provision(new ProvisionRequest('', 'unnamed-key', '11111111-1111-4111-8111-111111111111', 'user-token'));
+
+        $this->assertSame('', $this->main->tenants[$result->tenantId]['name']);
+        $this->assertSame('provisioned', $this->main->tenants[$result->tenantId]['status']);
+    }
+
     public function test_blank_inputs_are_refused_before_anything_is_reserved(): void
     {
-        foreach ([new ProvisionRequest(' ', 'k', 'i'), new ProvisionRequest('n', '', 'i'), new ProvisionRequest('n', 'k', '')] as $bad) {
+        foreach ([new ProvisionRequest('n', '', 'i'), new ProvisionRequest('n', 'k', '')] as $bad) {
             try {
                 $this->sequence()->provision($bad);
                 $this->fail('expected a ProvisioningException');

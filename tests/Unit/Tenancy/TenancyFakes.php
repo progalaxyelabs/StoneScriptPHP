@@ -67,15 +67,28 @@ class FakeAuthority implements MembershipAuthority
 
     public function verifyMembership(string $identityId, ?string $userToken, string $tenantId, ?string $tenantSlug = null): ?array
     {
-        foreach ($this->verifyRows as $row) {
+        foreach (array_merge($this->verifyRows, $this->listRows) as $row) {
             if ($row['tenant_id'] === $tenantId) {
                 return $row;
+            }
+        }
+        // Like auth: a tenant this fake reserved and marked provisioned has an active owner membership.
+        if (($this->status[$tenantId] ?? null) === 'provisioned' && !in_array($tenantId, $this->inactiveTenants, true)) {
+            foreach ($this->byKey as $r) {
+                if ($r->platformTenantId === $tenantId) {
+                    return ['membership_id' => $r->membershipId, 'tenant_id' => $tenantId, 'tenant_name' => $this->names[$tenantId] ?? '', 'tenant_slug' => null, 'tenant_db_name' => $r->tenantDbName, 'is_tenant_owner' => true];
+                }
             }
         }
         return null;
     }
 
-    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, ?string $userToken, ?string $tenantSlug = null): TenantReservation
+    /** @var list<string> tenants whose owner membership is removed/suspended (verifyMembership answers null) */
+    public array $inactiveTenants = [];
+    /** @var array<string,string> tenantId => name given at reservation */
+    public array $names = [];
+
+    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, ?string $userToken, ?string $tenantSlug = null, bool $autoProvision = false): TenantReservation
     {
         $this->log->add('authority.reserve');
         $this->lastSlug = $tenantSlug;
@@ -89,6 +102,7 @@ class FakeAuthority implements MembershipAuthority
         $tenantId = $this->uuid();
         $r = new TenantReservation($tenantId, TenantIdRule::databaseName($this->slug, 'tenant', $tenantId), $this->uuid());
         $this->byKey[$idempotencyKey] = $r;
+        $this->names[$tenantId] = $tenantName;
         $this->status[$tenantId] = 'provisioning';
         return $r;
     }
@@ -203,7 +217,8 @@ final class FakeMainStore implements MainTenantStore, BuiltinRequestStore
     {
         $out = [];
         foreach ($this->memberships as $m) {
-            if ($m['identity'] === $identityId && ($this->tenants[$m['tenant']]['status'] ?? null) === 'provisioned') {
+            if ($m['identity'] === $identityId && ($this->tenants[$m['tenant']]['status'] ?? null) === 'provisioned'
+                && ($this->membershipStatus[$m['id']] ?? 'active') === 'active') {
                 $t = $this->tenants[$m['tenant']];
                 $out[] = ['membership_id' => $m['id'], 'tenant_id' => $m['tenant'], 'tenant_name' => $t['name'], 'tenant_slug' => $t['slug'], 'tenant_db_name' => $t['db'], 'is_tenant_owner' => $m['owner']];
             }

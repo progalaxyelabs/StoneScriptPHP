@@ -138,7 +138,7 @@ class GenerateTenantGovernanceCommandTest extends TestCase
         $protectCreatorFn = file_get_contents($mainBase . 'functions/_tenant_memberships_protect_creator.pgsql');
         $this->assertStringContainsString('tenant_creator_row_undeletable', $protectCreatorFn);
         $this->assertStringContainsString("current_setting('stonescriptphp.tenant_purge_in_progress', true) = 'on'", $protectCreatorFn);
-        // Gateway test-data cleanup (task ): honoured only for THIS
+        // Gateway test-data cleanup : honoured only for THIS
         // database + table + the deleted row's tenant, and only while the
         // tenant is 'deprovisioning'; never a bare non-empty check.
         $this->assertStringContainsString("current_setting('gateway.cleanup_removal', true)", $protectCreatorFn);

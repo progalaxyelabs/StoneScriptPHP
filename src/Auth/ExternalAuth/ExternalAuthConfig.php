@@ -297,6 +297,11 @@ class ExternalAuthConfig
             // invitations`, which does not use this hook mechanism.
             'before_provision' => $options['before_provision'] ?? null,
             'after_provision' => $options['after_provision'] ?? null,
+            // provision-tenant: callable(string $identityId, string $email): bool; true = a pending invitation exists.
+            'pending_invitation' => $options['pending_invitation'] ?? null,
+            // buildTenancySequence() reads these two; they were silently dropped here before.
+            'after_tenant_row' => $options['after_tenant_row'] ?? null,
+            'seed_tenant' => $options['seed_tenant'] ?? null,
         ];
 
         // Feature toggles (defaults)

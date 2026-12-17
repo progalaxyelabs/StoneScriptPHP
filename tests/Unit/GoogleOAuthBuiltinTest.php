@@ -338,7 +338,7 @@ class GoogleOAuthBuiltinTest extends TestCase
     }
 
     /**
-     * : the bridge page must not call window.close() right after postMessage. The opener polls popup.closed
+     * The bridge page must not call window.close() right after postMessage. The opener polls popup.closed
      * and a browser does not order that against the dispatch of the posted message, so an immediate close can turn
      * a successful sign-in into "Login cancelled". Error pages carry the same shape (an error must not read as a cancel).
      */

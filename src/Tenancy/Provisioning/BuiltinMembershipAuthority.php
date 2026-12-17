@@ -29,7 +29,7 @@ final class BuiltinMembershipAuthority implements MembershipAuthority
         $this->uuid = $uuidGenerator ?? Uuid::v4(...);
     }
 
-    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, #[\SensitiveParameter] ?string $userToken, ?string $tenantSlug = null): TenantReservation
+    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, #[\SensitiveParameter] ?string $userToken, ?string $tenantSlug = null, bool $autoProvision = false): TenantReservation
     {
         if ($idempotencyKey === '' || $identityId === '') {
             throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'idempotency key and identity id are required');
@@ -39,7 +39,7 @@ final class BuiltinMembershipAuthority implements MembershipAuthority
             if ($existing !== null) {
                 if ($existing['identity_id'] !== $identityId) {
                     // The key belongs to another identity: never hand that tenant to this caller.
-                    throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'Idempotency key already used by a different identity');
+                    throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'Idempotency key already used by a different identity', null, ProvisioningException::REASON_KEY_OTHER_IDENTITY);
                 }
                 return new TenantReservation($existing['tenant_id'], $existing['tenant_db_name'], $existing['membership_id'], true);
             }
@@ -51,7 +51,7 @@ final class BuiltinMembershipAuthority implements MembershipAuthority
             // so every caller ends up with the same ids.
             $winner = $this->requests->save($idempotencyKey, $identityId, $tenantId, $membershipId, $dbName);
             if ($winner['identity_id'] !== $identityId) {
-                throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'Idempotency key already used by a different identity');
+                throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'Idempotency key already used by a different identity', null, ProvisioningException::REASON_KEY_OTHER_IDENTITY);
             }
             $lost = $winner['tenant_id'] !== $tenantId;
             return new TenantReservation($winner['tenant_id'], $winner['tenant_db_name'], $winner['membership_id'], $lost);
