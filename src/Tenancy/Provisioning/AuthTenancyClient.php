@@ -140,7 +140,7 @@ final class AuthTenancyClient
     }
 
     /** @return array{platform_tenant_id:string,tenant_db_name:string,platform_tenant_membership_id:string,idempotent_replay:bool} */
-    public function createTenant(string $tenantName, string $idempotencyKey, #[\SensitiveParameter] string $userToken, ?string $tenantSlug = null): array
+    public function createTenant(string $tenantName, string $idempotencyKey, #[\SensitiveParameter] string $userToken, ?string $tenantSlug = null, bool $autoProvision = false): array
     {
         if ($userToken === '') {
             throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'The caller identity token is required to reserve a tenant');
@@ -148,6 +148,11 @@ final class AuthTenancyClient
         $body = ['tenant_name' => $tenantName, 'idempotency_key' => $idempotencyKey];
         if ($tenantSlug !== null && $tenantSlug !== '') {
             $body['tenant_slug'] = $tenantSlug;
+        }
+        // Auth with #10949: an auto provision for an identity that already owns an active tenant on this platform
+        // returns THAT tenant instead of creating one. Omitted = an explicit "add another business".
+        if ($autoProvision) {
+            $body['auto_provision'] = true;
         }
         $r = $this->request('POST', self::BASE . '/tenants', array_merge($this->credentialHeaders(), [
             'Authorization: Bearer ' . $userToken,
@@ -267,7 +272,7 @@ final class AuthTenancyClient
         $decoded = is_array($decoded) ? $decoded : [];
         if ($status < 200 || $status >= 300) {
             $code = is_string($decoded['error'] ?? null) && preg_match('/^[a-z][a-z0-9_]*$/', $decoded['error']) === 1 ? ' ' . $decoded['error'] : '';
-            throw new ProvisioningException('auth_request', "Auth service returned HTTP $status$code ($method $path)");
+            throw new ProvisioningException('auth_request', "Auth service returned HTTP $status$code ($method $path)", null, $code !== '' ? trim($code) : null);
         }
         $data = $decoded['data'] ?? null;
         return is_array($data) ? $data : $decoded;

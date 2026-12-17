@@ -17,6 +17,8 @@ final class ProvisionRequest
         public readonly ?string $displayName = null,
         public readonly ?string $slug = null,
         public readonly array $extra = [],
+        /** The implicit provision (see MembershipAuthority::reserveTenant). */
+        public readonly bool $autoProvision = false,
     ) {
     }
 }

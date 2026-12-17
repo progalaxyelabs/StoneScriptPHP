@@ -20,7 +20,16 @@ final class ProvisioningException extends \RuntimeException
     public const STEP_MAIN_PROVISIONED = 'main_provisioned';
     public const STEP_ADD_MEMBER = 'add_member';
 
-    public function __construct(public readonly string $step, string $message, ?\Throwable $previous = null)
+    /** Machine-readable reason a route may map to a specific answer (the step alone is too coarse). */
+    public const REASON_TENANT_REMOVED = 'tenant_removed';
+    /** The idempotency key was first used by ANOTHER identity (never a new tenant, never that identity's tenant). */
+    public const REASON_KEY_OTHER_IDENTITY = 'idempotency_key_other_identity';
+    /** The key was used for a different request (e.g. another slug). */
+    public const REASON_KEY_REUSED = 'idempotency_key_reused';
+    /** The owner membership of the replayed tenant is removed, suspended or missing. */
+    public const REASON_MEMBERSHIP_INACTIVE = 'membership_inactive';
+
+    public function __construct(public readonly string $step, string $message, ?\Throwable $previous = null, public readonly ?string $reason = null)
     {
         parent::__construct($message, 0, $previous);
     }

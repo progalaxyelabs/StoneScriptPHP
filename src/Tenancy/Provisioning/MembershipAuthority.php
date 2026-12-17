@@ -17,6 +17,8 @@ interface MembershipAuthority
     /**
      * Reserve a tenant and its owner membership in ONE step. Idempotent on $idempotencyKey: a retry
      * returns the SAME ids (never a new uuid).
+     * $autoProvision = the implicit provision: an identity that already owns an active tenant on this platform gets
+     * THAT tenant back instead of a new one (false = an explicit "add another business").
      *
      * @throws ProvisioningException
      */
@@ -26,6 +28,7 @@ interface MembershipAuthority
         string $identityId,
         #[\SensitiveParameter] ?string $userToken,
         ?string $tenantSlug = null,
+        bool $autoProvision = false,
     ): TenantReservation;
 
     /** Mark the tenant provisioned. Idempotent. @throws ProvisioningException */

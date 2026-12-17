@@ -172,14 +172,15 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         );
     }
 
-    public function test_validation_rules_requires_tenant_name(): void
+    public function test_validation_rules_make_tenant_name_optional_and_the_key_required(): void
     {
         $route = $this->route(new FakeExternalAuthServiceClient());
 
         $rules = $route->validation_rules();
 
         $this->assertArrayHasKey('tenant_name', $rules);
-        $this->assertStringContainsString('required', $rules['tenant_name']);
+        $this->assertStringStartsWith('optional', $rules['tenant_name']);
+        $this->assertStringContainsString('required', $rules['idempotency_key']);
         $this->assertArrayNotHasKey('store_name', $rules);
     }
 
@@ -190,7 +191,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->authenticatedUser();
         $client = new FakeExternalAuthServiceClient();
         $client->membershipsResponse = ['memberships' => [
-            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active'],
+            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active', 'is_tenant_owner' => true],
         ]];
         $provisioner = new SpyTenantProvisioner();
         $route = $this->route($client, $provisioner);
@@ -214,7 +215,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->authenticatedUser();
         $client = new FakeExternalAuthServiceClient();
         $client->membershipsResponse = ['memberships' => [
-            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => '  Acme Store  ', 'status' => 'active'],
+            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => '  Acme Store  ', 'status' => 'active', 'is_tenant_owner' => true],
         ]];
         $provisioner = new SpyTenantProvisioner();
         $route = $this->route($client, $provisioner);
@@ -239,7 +240,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->authenticatedUser();
         $client = new FakeExternalAuthServiceClient();
         $client->membershipsResponse = ['memberships' => [
-            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active'],
+            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active', 'is_tenant_owner' => true],
         ]];
         $provisioner = new SpyTenantProvisioner();
         $route = $this->route($client, $provisioner);
@@ -301,7 +302,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->authenticatedUser();
         $client = new FakeExternalAuthServiceClient();
         $client->membershipsResponse = ['memberships' => [
-            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active'],
+            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active', 'is_tenant_owner' => true],
         ]];
         $route = $this->route($client, new SpyTenantProvisioner());
         $route->tenant_name = 'Acme Store';
@@ -310,6 +311,28 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $route->process();
 
         $this->assertTrue($client->lastCreateMembershipData['is_tenant_owner'] ?? null);
+    }
+
+    /** #10948 C6: an empty name must never replay a STAFF membership as the owner of that tenant. */
+    public function test_legacy_empty_name_never_replays_a_staff_membership_as_owner(): void
+    {
+        $this->authenticatedUser();
+        $client = new FakeExternalAuthServiceClient();
+        $client->membershipsResponse = ['memberships' => [
+            ['tenant_id' => 'staff-tenant-1', 'tenant_name' => 'Somebody Elses', 'status' => 'active', 'is_tenant_owner' => false],
+        ]];
+        $provisioner = new SpyTenantProvisioner();
+        $route = $this->route($client, $provisioner);
+        $route->tenant_name = '';
+        $route->idempotency_key = 'idem-staff';
+
+        $res = $route->process();
+
+        // NEW-1: an active membership with no owner flag (staff, or a legacy creator) -> 409, never a build, never an owner replay.
+        $this->assertSame(409, $res->httpStatusCode);
+        $this->assertSame('membership_exists', $res->data['error'] ?? null);
+        $this->assertNull($client->lastCreateMembershipData, 'no membership created');
+        $this->assertFalse($provisioner->provisionCalled, 'no new tenant DB');
     }
 
     public function test_allow_additional_tenant_bypasses_the_guard(): void
@@ -423,7 +446,26 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->assertTrue($provisioner->provisionCalled);
     }
 
-    public function test_membership_lookup_failure_fails_open_and_still_provisions(): void
+    /** #10948 N1: auth older than #10949 omits is_tenant_owner → "can't tell": retryable 503, no replay, no build. */
+    public function test_legacy_membership_row_without_is_tenant_owner_fails_closed_with_503(): void
+    {
+        $this->authenticatedUser();
+        $client = new FakeExternalAuthServiceClient();
+        $client->membershipsResponse = ['memberships' => [['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active']]];
+        $provisioner = new SpyTenantProvisioner();
+        $route = $this->route($client, $provisioner);
+        $route->tenant_name = 'Acme Store';
+        $route->idempotency_key = 'idem-nofield';
+
+        $res = $route->process();
+
+        $this->assertSame(503, $res->httpStatusCode);
+        $this->assertSame('tenant_lookup_failed', $res->data['error']);
+        $this->assertFalse($provisioner->provisionCalled);
+        $this->assertNull($client->lastCreateMembershipData ?? null);
+    }
+
+    public function test_membership_lookup_failure_fails_closed_with_503_and_builds_nothing(): void
     {
         $this->authenticatedUser();
         $client = new FakeExternalAuthServiceClient();
@@ -435,8 +477,8 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
 
         $res = $route->process();
 
-        $this->assertSame('ok', $res->status, 'a failed existing-tenant lookup must fail OPEN, not block provisioning');
-        $this->assertTrue($provisioner->provisionCalled);
+        $this->assertSame(503, $res->httpStatusCode, 'a failed existing-tenant lookup must fail CLOSED (a second build is worse than a retry)');
+        $this->assertFalse($provisioner->provisionCalled);
     }
 
     // ── #5 oauth_state / promote ────────────────────────────────────────
@@ -510,7 +552,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         // 409-different-name path instead of a genuine replay, which would
         // also never call promote but for the wrong reason (false-green risk).
         $client->membershipsResponse = ['memberships' => [
-            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active'],
+            ['tenant_id' => 'existing-tenant-99', 'tenant_name' => 'Acme Store', 'status' => 'active', 'is_tenant_owner' => true],
         ]];
         $provisioner = new SpyTenantProvisioner();
         $route = $this->route($client, $provisioner);

@@ -5,6 +5,31 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.2.0] - 2026-12-17
+
+MINOR. provision-tenant needs only an identity and a platform. Contract and platform steps: `docs/upgrading/UPGRADING-17.2.md`.
+
+### Changed
+- Legacy implicit path: an identity with an active membership but none marked owner (creators predating `is_tenant_owner`) gets 409 `membership_exists`, never a build. Release rule: take 17.2 only after the auth with `is_tenant_owner` in the memberships list is live.
+- `provision-tenant`: `tenant_name` is optional (empty = an unnamed tenant). `idempotency_key` stays required.
+- One tenant per (identity, platform) is enforced in the route: the reservation key is derived from the platform and the identity, so a different client key resumes the same (possibly half-built) tenant and never starts a second database.
+
+### Added
+- `409 invitation_pending` when the platform's `pending_invitation` hook (or `hasPendingInvitation()`) reports a pending invitation; nothing is created.
+- `409 provision_in_progress` (retryable, `Retry-After: 5`) when a build for the same identity is still running.
+- `409 tenant_removed` when the identity's earlier tenant was removed (`allow_additional_tenant=true` creates a new one) instead of a 500.
+- `409 idempotency_key_other_identity` (a key first used by another identity; built-in and external mode), `409 idempotency_key_reused`, `409 membership_inactive` (a removed or suspended owner membership is never replayed into a token).
+- `503 tenant_lookup_failed` / `503 invitation_check_failed` (retryable, `Retry-After: 5`): the membership lookup and the invitation check FAIL CLOSED; nothing is created when they cannot be answered.
+- Requires an external auth service that implements the 17.2 tenancy contract (empty name accepted, `auto_provision`). The default path sends `auto_provision=true`; `allow_additional_tenant=true` sends the explicit "add another business".
+- `ProvisioningException::$reason` (auth's error code is carried), `MembershipAuthority::reserveTenant(..., bool $autoProvision = false)` (interface gained an optional trailing parameter; custom implementations must add it), `ProvisionRequest::$autoProvision`.
+
+### Fixed
+- `ExternalAuthConfig` silently dropped the `pending_invitation`, `after_tenant_row` and `seed_tenant` hooks; they now reach the route.
+- Legacy flow: the existing-tenant guard fails closed. A memberships row without `is_tenant_owner` (auth older than #10949) or a failed lookup answers a retryable 503 `tenant_lookup_failed`; it never builds a new tenant and never replays as owner.
+- Legacy flow (`LEGACY_TENANCY=true`): an existing membership is replayed only when it is the identity's OWN active owner membership (previously `memberships[0]`, so a staff member could be replayed as the owner of that tenant).
+- The Google sign-up OAuth promote now runs under the per-identity lock, so a duplicate gets `provision_in_progress`, not `oauth_session_used`.
+- `composer.lock` content-hash was stale against `composer.json`; the client-generator Node.js test skips visibly (fails with `SSP_REQUIRE_NODE=1`) where node is not installed.
+
 ## [17.1.0] - 2026-12-13
 
 MINOR. Additive: new projects only; existing projects change nothing until they regenerate and migrate.

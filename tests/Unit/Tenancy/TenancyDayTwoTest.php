@@ -467,9 +467,13 @@ final class TenancyDayTwoTest extends TestCase
         $this->authority->listRows = [$staff];
         $this->assertSame('ok', $this->provisionRoute('Acme Shop', 'idem-staff')->process()->status);
 
+        // A lookup that errors FAILS CLOSED (#10948): a retryable 503, never "owns nothing" followed by a reservation.
         $this->setUp();
         $this->authority->listThrows = true;
-        $this->assertSame('ok', $this->provisionRoute('Acme Shop', 'idem-down')->process()->status);
+        $down = $this->provisionRoute('Acme Shop', 'idem-down')->process();
+        $this->assertSame(503, $down->httpStatusCode);
+        $this->assertSame('tenant_lookup_failed', $down->data['error']);
+        $this->assertSame(0, $this->log->count('authority.reserve'));
     }
 
     public function test_a_second_identical_request_after_success_is_a_200_for_the_same_tenant(): void

@@ -145,7 +145,7 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
     public function validation_rules(): array
     {
         return array_merge([
-            'tenant_name'     => 'required|string|max:255',   // the auth contract — only accepted field name
+            'tenant_name'     => 'optional|string|max:255',   // optional since 17.2: empty = an unnamed tenant, named later
             'idempotency_key' => 'required|string|max:64',   // the auth contract S9
             'oauth_state'     => 'optional|string|max:512',
             'allow_additional_tenant' => 'optional|boolean',
@@ -182,13 +182,9 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
             return $denial;
         }
 
-        // the auth contract: tenant_name is `required` in validation_rules()
-        // above — the Router validates $allInput against that BEFORE
-        // process() ever runs (Router::executeHandler(), before property
-        // injection), so it's guaranteed non-empty here on the normal HTTP
-        // path. Same enforcement pattern as idempotency_key — no redundant
-        // manual guard, consistent with how this route already worked.
-        $resolvedName = $this->tenant_name;
+        // tenant_name is OPTIONAL since 17.2 (validation_rules() above): an empty name means an unnamed tenant,
+        // named later. idempotency_key stays required and is validated by the Router before process() runs.
+        $resolvedName = trim($this->tenant_name);   // may be '' (an unnamed tenant)
 
         // Current tenancy flow (LEGACY_TENANCY=false): the framework's default sequence runs instead of the
         // legacy 14.x flow below. Platforms switch one at a time; LEGACY_TENANCY defaults to true.
@@ -232,11 +228,20 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
         // why that returns 409 instead of a silent, surprising replay.
         $existingMembership = null;
         if (!$this->allow_additional_tenant) {
-            $existingMembership = $this->findExistingMembership();
+            try {
+                $existingMembership = $this->findExistingMembership();
+            } catch (\DomainException $e) {
+                log_warning('ProvisionTenantRoute: ' . $e->getMessage());
+                return $this->codedError('membership_exists', 'You already belong to an organization on this platform. Select it instead of creating a new one.', 409);
+            } catch (\UnexpectedValueException $e) {
+                // FAIL CLOSED: "can't tell if this is the owner" must neither replay as owner nor build a new tenant.
+                log_warning('ProvisionTenantRoute: existing-tenant guard cannot decide: ' . $e->getMessage());
+                return $this->retryableError('tenant_lookup_failed', 'Could not verify your organizations. Retry shortly with the same idempotency_key.');
+            }
         }
 
         if ($existingMembership !== null) {
-            $sameName = mb_strtolower(trim($existingMembership['tenant_name'])) === mb_strtolower(trim($resolvedName));
+            $sameName = $resolvedName === '' || mb_strtolower(trim($existingMembership['tenant_name'])) === mb_strtolower($resolvedName);
             if (!$sameName) {
                 log_warning(
                     "ProvisionTenantRoute: identity={$identityId} already has tenant=" .
@@ -542,6 +547,24 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
         $phone = $this->phone ?: $this->phone_number;
         $bearer = $this->getBearerToken();
 
+        // Only one build per identity at a time. The lock is taken BEFORE the OAuth promote: the pending session is
+        // single-use, so a duplicate that promoted first would burn it and answer oauth_session_used. A retry that
+        // arrives while the first call is still working gets 409 provision_in_progress (retryable, same key).
+        $release = $this->acquireProvisionLock($identityId);
+        if ($release === null) {
+            $busy = $this->codedError('provision_in_progress', 'Your organization is still being set up. Retry shortly with the same idempotency_key.', 409, ['retryable' => true]);
+            $busy->headers['Retry-After'] = '5';
+            return $busy;
+        }
+        try {
+            return $this->processTenancyLocked($identityId, $bearer, $tenantName, $displayName, $email, $phone);
+        } finally {
+            $release();
+        }
+    }
+
+    private function processTenancyLocked(string $identityId, ?string $bearer, string $tenantName, string $displayName, string $email, string $phone): ApiResponse
+    {
         // Google sign-up: the Bearer token is the short-lived oauth_pending token. Promote the connection FIRST
         // and carry on with the access token auth returns (it is the identity token the authority needs and it
         // names the real identity). A promote that auth refuses stops here: nothing was provisioned.
@@ -557,28 +580,160 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
             [$bearer, $identityId] = $promoted;
         }
 
-        // Existing-tenant guard (same rules as 14.x, read through the authority): an identity that already OWNS a
-        // tenant gets that tenant back when the name matches (a retry or double click) and a 409 when it does not,
-        // unless allow_additional_tenant is set. A failed lookup never blocks: the idempotency key still prevents
-        // a duplicate, and only provisioned tenants are listed (a half-built one resumes through the key).
+        $profile = ['email' => $email, 'display_name' => $displayName];
+
+        // One tenant per (identity, platform), enforced HERE and not only through the client's key:
+        //  - an identity that already OWNS a provisioned tenant gets that tenant back (idempotent). An empty
+        //    tenant_name accepts any owned tenant; a name must match one, else 409 tenant_already_exists;
+        //  - a half-built tenant resumes: the key used for the reservation is derived from (platform, identity)
+        //    (see identityTenantKey()), so a different client key still reaches the same auth reservation;
+        //  - allow_additional_tenant=true bypasses both and uses the client's own key.
         if (!$this->allow_additional_tenant) {
-            $ownedTenants = $this->findOwnedTenants($identityId, $bearer);
-            if ($ownedTenants !== []) {
-                // Replay ANY owned tenant whose name matches; 409 only when none does.
-                foreach ($ownedTenants as $owned) {
-                    if (mb_strtolower(trim($owned['tenant_name'])) === mb_strtolower(trim($tenantName))) {
-                        return $this->tenantSessionResponse($identityId, $owned, ['email' => $email, 'display_name' => $displayName], 'Tenant already provisioned', 200);
-                    }
-                }
-                log_warning("ProvisionTenantRoute: identity={$identityId} already owns " . count($ownedTenants) . ' tenant(s) - denying a differently named tenant');
-                return new ApiResponse('error', 'Tenant already exists', ['error' => 'tenant_already_exists'], 409);
+            $replay = $this->replayOwnedTenant($identityId, $bearer, $tenantName, $profile);
+            if ($replay !== null) {
+                return $replay;
+            }
+
+            // A pending invitation means the identity should join that tenant, not create one: nothing is created.
+            // FAIL CLOSED: a check that cannot be answered is a retryable 503, never "no invitation".
+            try {
+                $invited = $this->hasPendingInvitation($identityId, $email);
+            } catch (\Throwable $e) {
+                log_error('ProvisionTenantRoute: pending_invitation check failed (refusing, retryable): ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+                return $this->retryableError('invitation_check_failed', 'Could not check for a pending invitation. Retry shortly with the same idempotency_key.');
+            }
+            if ($invited) {
+                return $this->codedError('invitation_pending', 'You have a pending invitation on this platform. Accept it instead of creating a new organization.', 409);
             }
         }
 
+        return $this->runTenancySequence($identityId, $bearer, $tenantName, $displayName, $email, $phone);
+    }
+
+    /** A retryable failure: 503 with a machine code and Retry-After. Nothing was created. */
+    private function retryableError(string $code, string $message): ApiResponse
+    {
+        $r = $this->codedError($code, $message, 503, ['retryable' => true]);
+        $r->headers['Retry-After'] = '5';
+        return $r;
+    }
+
+    /**
+     * Owned provisioned tenant for this identity as a session response, or null when there is none to replay.
+     * An empty requested name takes any owned tenant; a name must match one of them, else 409 tenant_already_exists.
+     * A tenant that was created unnamed is never renamed by a replay. FAIL CLOSED: a membership lookup that errors
+     * is a retryable 503 (never "none found" followed by a reservation), and a tenant whose membership is not
+     * ACTIVE (removed, suspended) is never replayed into a token: 409 membership_inactive.
+     *
+     * @param array{email:string,display_name:string} $profile
+     */
+    private function replayOwnedTenant(string $identityId, ?string $bearer, string $tenantName, array $profile): ?ApiResponse
+    {
+        try {
+            $ownedTenants = $this->findOwnedTenants($identityId, $bearer);
+        } catch (\Throwable $e) {
+            log_error('ProvisionTenantRoute: existing-tenant lookup failed (refusing, retryable): ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+            return $this->retryableError('tenant_lookup_failed', 'Could not look up your organizations. Retry shortly with the same idempotency_key.');
+        }
+        if ($ownedTenants === []) {
+            return null;
+        }
+        $matched = false;
+        foreach ($ownedTenants as $owned) {
+            $ownedName = mb_strtolower(trim($owned['tenant_name']));
+            if (!($tenantName === '' || $ownedName === '' || $ownedName === mb_strtolower($tenantName))) {
+                continue;
+            }
+            $matched = true;
+            try {
+                $active = $this->membershipAuthority()->verifyMembership($identityId, $bearer, $owned['tenant_id']);
+            } catch (\Throwable $e) {
+                log_error('ProvisionTenantRoute: membership verification failed (refusing, retryable): ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+                return $this->retryableError('tenant_lookup_failed', 'Could not verify your membership. Retry shortly with the same idempotency_key.');
+            }
+            if ($active !== null) {
+                return $this->tenantSessionResponse($identityId, $active, $profile, 'Tenant already provisioned', 200);
+            }
+        }
+        if ($matched) {
+            return $this->codedError('membership_inactive', 'Your membership of this organization is not active.', 409);
+        }
+        log_warning("ProvisionTenantRoute: identity={$identityId} already owns " . count($ownedTenants) . ' tenant(s) - denying a differently named tenant');
+        return new ApiResponse('error', 'Tenant already exists', ['error' => 'tenant_already_exists'], 409);
+    }
+
+    /**
+     * The reservation key. By default derived from (platform, identity), so every provision call of one identity on
+     * one platform reaches the SAME auth reservation whatever key the client sent: a different key can never start a
+     * second database, and a half-built tenant is resumed. allow_additional_tenant uses the client key as given.
+     */
+    protected function identityTenantKey(string $identityId): string
+    {
+        if ($this->allow_additional_tenant) {
+            return $this->idempotency_key;
+        }
+        return 'idp1-' . substr(hash('sha256', $this->config->platformCode . '|' . $identityId), 0, 48);
+    }
+
+    /**
+     * Does this identity have a PENDING invitation on this platform? Invitations are a platform-owned table
+     * (`php stone generate invitations`), so the framework cannot read them itself: a platform supplies the check as
+     * the `pending_invitation` hook, `callable(string $identityId, string $email): bool`, or overrides this method.
+     * Without either, nothing is refused. A throwing check FAILS CLOSED: the caller answers a retryable 503
+     * (invitation_check_failed) and creates nothing.
+     *
+     * @throws \Throwable when the check cannot be answered
+     */
+    protected function hasPendingInvitation(string $identityId, string $email): bool
+    {
+        $hook = $this->hooks['pending_invitation'] ?? null;
+        if (!is_callable($hook)) {
+            return false;
+        }
+        return (bool) $hook($identityId, $email);
+    }
+
+    /**
+     * Take the per-(platform, identity) provisioning lock without waiting. Returns the release callable, or null when
+     * another build holds it. It is a host-local file lock (php-fpm on one host); across hosts the derived key and the
+     * idempotent steps still prevent a second tenant. A lock file that cannot be opened fails OPEN (logged).
+     * Protected: a platform with several hosts may substitute a shared lock.
+     *
+     * @return (callable():void)|null
+     */
+    protected function acquireProvisionLock(string $identityId): ?callable
+    {
+        $path = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'ss-provision-' . hash('sha256', $this->config->platformCode . '|' . $identityId) . '.lock';
+        $handle = @fopen($path, 'c');
+        if ($handle === false) {
+            log_warning('ProvisionTenantRoute: provisioning lock file could not be opened; continuing without it');
+            return static function (): void {
+            };
+        }
+        if (!flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+            return null;
+        }
+        return static function () use ($handle): void {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        };
+    }
+
+    /** An error response carrying the machine code both in data.error and in error_code. */
+    private function codedError(string $code, string $message, int $status, array $extra = []): ApiResponse
+    {
+        $r = new ApiResponse('error', $message, array_merge(['error' => $code], $extra), $status);
+        $r->errorCode = $code;
+        return $r;
+    }
+
+    private function runTenancySequence(string $identityId, ?string $bearer, string $tenantName, string $displayName, string $email, string $phone): ApiResponse
+    {
         try {
             $result = $this->buildTenancySequence()->provision(new ProvisionRequest(
                 $tenantName,
-                $this->idempotency_key,
+                $this->identityTenantKey($identityId),
                 $identityId,
                 $bearer,
                 $displayName !== '' ? $displayName : null,
@@ -587,8 +742,19 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
                     'email' => $email, 'phone' => $phone, 'address' => $this->address, 'city' => $this->city,
                     'state' => $this->state, 'pincode' => $this->pincode, 'country' => $this->country,
                 ],
+                !$this->allow_additional_tenant,
             ));
         } catch (ProvisioningException $e) {
+            // Answers the caller can act on are 409s with a distinct code, never a 500.
+            $conflicts = [
+                ProvisioningException::REASON_TENANT_REMOVED => 'Your previous organization on this platform was removed. Send allow_additional_tenant=true to create a new one.',
+                ProvisioningException::REASON_KEY_OTHER_IDENTITY => 'This idempotency_key was already used by another account. Use a key of your own.',
+                ProvisioningException::REASON_KEY_REUSED => 'This idempotency_key was already used for a different request.',
+                ProvisioningException::REASON_MEMBERSHIP_INACTIVE => 'Your membership of this organization is not active.',
+            ];
+            if ($e->reason !== null && isset($conflicts[$e->reason])) {
+                return $this->codedError($e->reason, $conflicts[$e->reason], 409);
+            }
             $correlationId = bin2hex(random_bytes(6));
             log_error("Tenant provisioning stopped at step {$e->step} [correlation_id=$correlationId]: " . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return new ApiResponse('error', 'Tenant provisioning failed (reference ' . $correlationId . '). Retry with the same idempotency_key to resume.', [
@@ -604,9 +770,24 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
         // The tenant is provisioned: answer exactly as select-tenant does (all known roles read from the tenant
         // database, roles[] + platform_code on the token, privilege union in the body). A replay is a 200.
         $replay = $result->alreadyProvisioned || $result->replay;
+        $membership = ['membership_id' => $result->membershipId, 'tenant_id' => $result->tenantId, 'tenant_name' => $tenantName, 'tenant_slug' => null, 'tenant_db_name' => $result->tenantDbName];
+        if ($replay) {
+            // A replayed (derived-key) reservation may belong to a creator whose membership was since removed or
+            // suspended: never turn that into an owner token. Use the verified row (it carries the stored name).
+            try {
+                $active = $this->membershipAuthority()->verifyMembership($identityId, $bearer, $result->tenantId);
+            } catch (\Throwable $e) {
+                log_error('ProvisionTenantRoute: membership verification failed (refusing, retryable): ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+                return $this->retryableError('tenant_lookup_failed', 'Could not verify your membership. Retry shortly with the same idempotency_key.');
+            }
+            if ($active === null) {
+                return $this->codedError('membership_inactive', 'Your membership of this organization is not active.', 409);
+            }
+            $membership = $active;
+        }
         $response = $this->tenantSessionResponse(
             $identityId,
-            ['membership_id' => $result->membershipId, 'tenant_id' => $result->tenantId, 'tenant_name' => $tenantName, 'tenant_slug' => null, 'tenant_db_name' => $result->tenantDbName],
+            $membership,
             ['email' => $email, 'display_name' => $displayName],
             $result->alreadyProvisioned ? 'Tenant already provisioned' : 'Tenant provisioned',
             $replay ? 200 : 201
@@ -681,21 +862,18 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
     }
 
     /**
-     * The tenants this identity already OWNS on this platform (provisioned, active); empty on a lookup error.
+     * The tenants this identity already OWNS on this platform (provisioned, active).
      *
      * @return list<array{membership_id:string,tenant_id:string,tenant_name:string,tenant_slug:?string,tenant_db_name:string,is_tenant_owner:bool}>
+     * @throws \Throwable when the lookup fails: the caller must NOT treat that as "owns nothing" (fail closed)
      */
     private function findOwnedTenants(string $identityId, ?string $bearer): array
     {
         $owned = [];
-        try {
-            foreach ($this->membershipAuthority()->listMemberships($identityId, $bearer) as $row) {
-                if ($row['is_tenant_owner']) {
-                    $owned[] = $row;
-                }
+        foreach ($this->membershipAuthority()->listMemberships($identityId, $bearer) as $row) {
+            if ($row['is_tenant_owner']) {
+                $owned[] = $row;
             }
-        } catch (\Throwable $e) {
-            log_warning('ProvisionTenantRoute: existing-tenant lookup failed (continuing): ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
         }
         return $owned;
     }
@@ -721,6 +899,7 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
      * a specific tenant_id rather than "the first one found").
      *
      * @return array{tenant_id: string, tenant_name: string}|null
+     * @throws \UnexpectedValueException lookup failed or a row lacks is_tenant_owner (fail closed: caller answers 503)
      */
     protected function findExistingMembership(): ?array
     {
@@ -732,11 +911,37 @@ class ProvisionTenantRoute extends BaseExternalAuthRoute
         try {
             $response = $this->client->getMemberships($rawToken);
         } catch (\Throwable $e) {
-            log_warning('ProvisionTenantRoute: existing-tenant guard lookup failed (proceeding to provision): ' . $e->getMessage());
-            return null;
+            throw new \UnexpectedValueException('membership lookup failed: ' . $e->getMessage(), 0, $e);
         }
 
-        $membership = $response['memberships'][0] ?? null;
+        // Only the identity's OWN owner membership may be replayed as the owner of a tenant. A staff membership
+        // (is_tenant_owner false or absent) or a non-active one must never become an owner token, so it is skipped
+        // (fail closed): without an owner membership the request falls through to a normal provision.
+        $membership = null;
+        $anyActive = false;
+        foreach ((array) ($response['memberships'] ?? []) as $candidate) {
+            if (!is_array($candidate)) {
+                continue;
+            }
+            if (!array_key_exists('is_tenant_owner', $candidate) || $candidate['is_tenant_owner'] === null) {
+                // Auth (>= #10949) always sends the field. Missing = cannot tell: neither replay nor build.
+                throw new \UnexpectedValueException('membership row has no is_tenant_owner field');
+            }
+            $isOwner = filter_var($candidate['is_tenant_owner'], FILTER_VALIDATE_BOOLEAN);
+            $status = $candidate['status'] ?? 'active';
+            if ($status === 'active') {
+                $anyActive = true;
+            }
+            if ($isOwner && $status === 'active') {
+                $membership = $candidate;
+                break;
+            }
+        }
+        if ($membership === null && $anyActive) {
+            // Legacy creators predate the owner flag (default false, never backfilled) and look like staff.
+            // Never build a new tenant for an identity that already belongs to one: send it to select-tenant.
+            throw new \DomainException('identity already has an active membership on this platform but none is marked owner');
+        }
         $tenantId = $membership['tenant_id'] ?? null;
         if ($tenantId === null || $tenantId === '') {
             return null;

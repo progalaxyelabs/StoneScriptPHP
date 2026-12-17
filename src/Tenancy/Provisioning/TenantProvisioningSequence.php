@@ -61,19 +61,20 @@ final class TenantProvisioningSequence
 
     public function provision(ProvisionRequest $request): ProvisionResult
     {
-        if (trim($request->tenantName) === '' || $request->idempotencyKey === '' || $request->identityId === '') {
-            throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'tenant name, idempotency key and identity id are required');
+        // An empty tenant name is allowed (an unnamed tenant; the name is set later). Key and identity are not.
+        if ($request->idempotencyKey === '' || $request->identityId === '') {
+            throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'idempotency key and identity id are required');
         }
 
         // Step 1. A failure here has nothing to mark: no tenant was reserved.
-        $reservation = $this->authority->reserveTenant($request->tenantName, $request->idempotencyKey, $request->identityId, $request->userToken, $request->slug);
+        $reservation = $this->authority->reserveTenant($request->tenantName, $request->idempotencyKey, $request->identityId, $request->userToken, $request->slug, $request->autoProvision);
         $tenantId = $reservation->platformTenantId;
 
         // A replay of an old signup request must never bring a removed tenant back (16.2): its database is gone, its
         // rows are archived, and re-creating them would orphan a database under a deleted shop. Nothing is marked.
         $current = $this->main->getTenantStatus($tenantId);
         if ($current === MainTenantStore::STATUS_DEPROVISIONING || $current === MainTenantStore::STATUS_DEPROVISIONED) {
-            throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'This tenant has been removed and cannot be provisioned again');
+            throw new ProvisioningException(ProvisioningException::STEP_RESERVE, 'This tenant has been removed and cannot be provisioned again', null, ProvisioningException::REASON_TENANT_REMOVED);
         }
 
         $step = ProvisioningException::STEP_RESERVE;

@@ -15,9 +15,9 @@ final class ExternalMembershipAuthority implements MembershipAuthority
     {
     }
 
-    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, #[\SensitiveParameter] ?string $userToken, ?string $tenantSlug = null): TenantReservation
+    public function reserveTenant(string $tenantName, string $idempotencyKey, string $identityId, #[\SensitiveParameter] ?string $userToken, ?string $tenantSlug = null, bool $autoProvision = false): TenantReservation
     {
-        $r = $this->step(ProvisioningException::STEP_RESERVE, fn () => $this->client->createTenant($tenantName, $idempotencyKey, (string) $userToken, $tenantSlug));
+        $r = $this->step(ProvisioningException::STEP_RESERVE, fn () => $this->client->createTenant($tenantName, $idempotencyKey, (string) $userToken, $tenantSlug, $autoProvision));
         try {
             return new TenantReservation($r['platform_tenant_id'], $r['tenant_db_name'], $r['platform_tenant_membership_id'], $r['idempotent_replay']);
         } catch (\InvalidArgumentException $e) {
@@ -134,7 +134,7 @@ final class ExternalMembershipAuthority implements MembershipAuthority
         try {
             return $call();
         } catch (ProvisioningException $e) {
-            throw new ProvisioningException($step, $e->getMessage(), $e);
+            throw new ProvisioningException($step, $e->getMessage(), $e, $e->reason);
         }
     }
 }
