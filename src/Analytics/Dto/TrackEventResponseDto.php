@@ -13,4 +13,7 @@ namespace StoneScriptPHP\Analytics\Dto;
 class TrackEventResponseDto
 {
     public bool $tracked = false;
+
+    /** Only for visit_* events when a browser cookie is configured: true when this browser had no id yet. */
+    public ?bool $new_browser = null;
 }

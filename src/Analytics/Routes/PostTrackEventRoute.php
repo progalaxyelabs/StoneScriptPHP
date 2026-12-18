@@ -9,7 +9,9 @@ use StoneScriptPHP\ApiResponse;
 use StoneScriptPHP\Database;
 use StoneScriptPHP\Auth\AuthContext;
 use StoneScriptPHP\Analytics\AnalyticsConfig;
-use StoneScriptPHP\Security\RateLimiter;
+use StoneScriptPHP\Analytics\BrowserCookie;
+use StoneScriptPHP\Analytics\VisitReport;
+use StoneScriptPHP\Analytics\TrackThrottle;
 
 /**
  * POST /portal/analytics/track
@@ -19,6 +21,10 @@ use StoneScriptPHP\Security\RateLimiter;
  *
  * Public endpoint (no JWT required) — secured by IP-based rate limiting only.
  * Optionally attaches user_id and tenant_id if a valid JWT is present.
+ *
+ * Events named `visit_load` / `visit_boot` carry device and storage diagnostics: their `data` goes through
+ * {@see VisitReport::clean()} (whitelist), no IP or referrer is stored, Do-Not-Track / Global Privacy Control store
+ * nothing, and with the `browser_cookie` option a server-issued first-party browser id is used as the session id.
  *
  * Expected request body:
  * {
@@ -53,12 +59,10 @@ class PostTrackEventRoute implements IRouteHandler
 
     public function process(): ApiResponse
     {
-        // Rate limit: N events per minute per IP (soft limit, per FPM worker)
-        $limiter = new RateLimiter();
-        if (!$limiter->check('analytics_track', $this->config->rateLimit, 60)) {
+        // Rate limit: N events per minute per IP, shared by every FPM worker (RateLimiter keeps no state between requests).
+        if (!TrackThrottle::allow((string) client_ip(), $this->config->rateLimit)) {
             return res_error('Rate limit exceeded', 429);
         }
-        $limiter->record('analytics_track');
 
         // Attach user_id and tenant_id from JWT when present (optional auth)
         $userId   = null;
@@ -80,11 +84,38 @@ class PostTrackEventRoute implements IRouteHandler
         $ip        = client_ip();
         $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? null;
         $referrer  = $_SERVER['HTTP_REFERER'] ?? null;
+        $data      = $this->data;
+        $newBrowser = null;
+
+        // visit_load / visit_boot: device + storage diagnostics. Only whitelisted fields are kept, no IP is stored, and the
+        // optional first-party browser cookie (if the platform configured one) becomes the session id.
+        if (VisitReport::isVisitEvent($this->event)) {
+            if (BrowserCookie::optedOut($_SERVER)) {
+                return res_ok(['tracked' => false]);
+            }
+            $data = VisitReport::clean($data);
+            $ip = null;
+            $referrer = null;
+            $userAgent = $userAgent === null ? null : substr($userAgent, 0, 300);
+            if ($this->config->browserCookie !== null) {
+                $existing = BrowserCookie::read($_COOKIE, $this->config->browserCookie);
+                $sessionId = $existing ?? BrowserCookie::mint();
+                $newBrowser = $existing === null;
+                $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+                // Plain-http local development only: a request that arrived over https (directly, or through a proxy that says
+                // so) always gets a Secure cookie, even if the proxy rewrote Host to localhost.
+                $overHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                    || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+                $isLocal = !$overHttps && ($host === 'localhost' || str_starts_with($host, 'localhost:')
+                    || str_starts_with($host, '127.0.0.1') || str_starts_with($host, '[::1]'));
+                setcookie($this->config->browserCookie, $sessionId, BrowserCookie::options($this->config->browserCookieDomain, $isLocal));
+            }
+        }
 
         try {
             Database::fn('ana_insert_event', [
                 $this->event,
-                !empty($this->data) ? json_encode($this->data) : '{}',
+                !empty($data) ? json_encode($data) : '{}',
                 $sessionId,
                 $userId,
                 $tenantId,
@@ -97,7 +128,7 @@ class PostTrackEventRoute implements IRouteHandler
             log_error('[Analytics] Failed to store event "' . $this->event . '": ' . $e->getMessage());
         }
 
-        return res_ok(['tracked' => true]);
+        return $newBrowser === null ? res_ok(['tracked' => true]) : res_ok(['tracked' => true, 'new_browser' => $newBrowser]);
     }
 
     /**

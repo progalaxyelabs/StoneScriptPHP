@@ -5,6 +5,30 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.3.0] - 2026-12-18
+
+MINOR. Additive: nothing changes for a platform until it sends the new events or sets the new option.
+
+### Added
+- Analytics: `visit_load` / `visit_boot` events on `POST {prefix}/track`. Their `data` goes through the new
+  `StoneScriptPHP\Analytics\VisitReport::clean()` whitelist (device model, OS version, screen, display mode, storage
+  persistence and quota, navigation type, sign-in state as a code, landed screen). Every other key is dropped; ranges and
+  lengths are bounded; no field exists for names, e-mails, phones, tokens, text or location. No IP or referrer is stored
+  for these events. Do-Not-Track and Global Privacy Control store nothing.
+- Analytics option `browser_cookie` (+ `browser_cookie_domain`), off by default: a server-issued random first-party browser
+  id (`StoneScriptPHP\Analytics\BrowserCookie`; HttpOnly, Secure, SameSite=Lax, 400 days, renewed on every visit) used as the
+  session id of visit events, so visits hours or days apart link up. The response carries `new_browser`.
+- `landed` / `path` in visit events are reduced by `VisitReport::route()` before storage: no query or fragment, at most three
+  segments, and an id- or token-looking segment (over 16 characters, or containing a digit) becomes `:x`.
+- `Analytics\TrackThrottle`: a per-client, per-minute counter shared by all PHP-FPM workers (one small file per client and
+  minute in the system temp dir; fails open).
+
+### Fixed
+- `POST {prefix}/track` was not rate limited at all: it used `Security\RateLimiter`, whose history lives in the object, and
+  the object is rebuilt on every request. It now uses `TrackThrottle`, so `rate_limit` (events per IP per minute) holds.
+- Visit events: the stored `User-Agent` is cut to 300 characters; the cookie is `Secure` whenever the request came over
+  https (also through a proxy that rewrote Host to localhost), and `[::1]` counts as local only over plain http.
+
 ## [17.2.0] - 2026-12-17
 
 MINOR. provision-tenant needs only an identity and a platform. Contract and platform steps: `docs/upgrading/UPGRADING-17.2.md`.
