@@ -177,6 +177,11 @@ sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'databa
 expect "E: the retry moves it to done and keeps its detail" "done|r1" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
 sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'database_removed', 'failed', '{}')" >/dev/null
 expect "E: a late duplicate failure never undoes a done step" "done|r1" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ1', 'database_removed', 'done', '{\"removal_id\":null}')" >/dev/null
+expect "E: a late duplicate success never blanks the removal id" "done|r1" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN', '$RQ1') WHERE o_step = 'database_removed'")"
+RQ0='88888888-8888-4888-8888-888888888888'; TN0='99999999-9999-4999-8999-999999999999'
+sql main_fresh -q -c "SELECT framework_deprovision_record('$TN0', '$RQ0', 'database_removed', 'done', '{\"removal_id\":null}'); SELECT framework_deprovision_record('$TN0', '$RQ0', 'database_removed', 'done', '{\"removal_id\":\"r2\"}')" >/dev/null
+expect "E: a removal id that arrives second is still kept" "done|r2" "$(val main_fresh "SELECT o_status || '|' || (o_detail->>'removal_id') FROM framework_deprovision_steps('$TN0', '$RQ0') WHERE o_step = 'database_removed'")"
 sql main_fresh -q -c "SELECT framework_deprovision_record('$TN', '$RQ2', 'status_deprovisioning', 'done', '{}')" >/dev/null
 expect "E: requests of a tenant, oldest first" "$RQ1,$RQ2" "$(val main_fresh "SELECT string_agg(o_request_id::text, ',') FROM framework_deprovision_requests('$TN')")"
 expect_error "E: an unknown status is refused" main_fresh "SELECT framework_deprovision_record('$TN', '$RQ1', 's', 'maybe', '{}')" "invalid_deprovision_status"

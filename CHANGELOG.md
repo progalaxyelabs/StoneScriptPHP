@@ -5,6 +5,24 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.4.0] - 2026-12-23
+
+MINOR. Additive: nothing changes for a platform until it registers the routes.
+
+### Added
+- **The endpoints that close an account now ship with the framework, next to provision-tenant.**
+  `StoneScriptPHP\Tenancy\Teardown\TenantTeardownRoutes::register()` adds `POST /internal/tenant/deprovision` and
+  `POST /internal/account/{revoke,unrevoke,detach}`. They check the shared secret, validate, answer with stable error codes
+  and can be repeated safely. A platform supplies only its own steps by extending `TenantTeardownHooks` (billing, files, other rows,
+  dump retention) and implementing `AccountTeardownHooks`. Contract: `docs/guides/TENANT-DEPROVISIONING.md`.
+- `TenantDeprovisioningSequence::assertRemovable()`: would this request be accepted? Changes nothing.
+
+### Fixed
+- `TenantDeprovisioningSequence`: repeating a finished request returns the database removal id again. A caller that
+  failed after the removal could never record when the dump may be destroyed.
+- `framework_deprovision_record`: a finished step keeps its first result, so a late duplicate run no longer blanks the
+  removal id. Regenerate it with `php stone generate tenancy`.
+
 ## [17.3.0] - 2026-12-18
 
 MINOR. Additive: nothing changes for a platform until it sends the new events or sets the new option.
