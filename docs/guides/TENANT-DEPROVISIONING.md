@@ -47,7 +47,41 @@ archives the platform's OTHER rows about the tenant and must not archive the ten
 - **Failure messages never reach the journal** (only the step name and a code), so a message with personal data cannot
   be stored by accident.
 
-## Wiring
+## The endpoints: register them, do not write your own
+
+`StoneScriptPHP\Tenancy\Teardown\TenantTeardownRoutes` (17.4) gives a platform the endpoints its auth server calls when a
+person closes their account. The platform adds only what it alone knows, as hooks.
+
+```php
+TenantTeardownRoutes::register($router, [
+    'secret'  => fn (): string => (string) $env->TEARDOWN_INTERNAL_SECRET,   // shared with the auth server only
+    'tenant'  => new AcmeTenantTeardown(),    // extends TenantTeardownHooks
+    'account' => new AcmeAccountTeardown(),   // implements AccountTeardownHooks
+]);
+// and exclude TenantTeardownRoutes::publicPaths() from the user-token middleware
+```
+
+| Endpoint | Does | Hook |
+|---|---|---|
+| `POST /internal/tenant/deprovision` | the sequence above for one tenant | `beforeTeardown` (stop billing), `unseedTenant`, `archiveBusinessRows`, `databaseRemoved` (record when the dump may be destroyed), `retained` |
+| `POST /internal/account/revoke` | the person's tokens stop working here | `revoke($identityId, 'stop'\|'delete')` |
+| `POST /internal/account/unrevoke` | undoes a stop | `unrevoke` |
+| `POST /internal/account/detach` | archives the person's rows in tenants they do not own alone | `detach` |
+
+- **Caller.** `X-Internal-Secret`, compared in constant time. No secret configured = 503, never open.
+- **Body of deprovision.** `request_id`, `tenant_id`, `identity_id` (UUIDs), `mode: "delete"`, `reason` (`user_requested`,
+  `stop_window_expired`, `admin`), `requested_at`, `erase_after` (RFC 3339; less than 30 days away is refused, less than a
+  year is raised to a year).
+- **Order.** Secret, fields, shared tenant and conflicting request are checked before any hook runs, so a refused request
+  leaves billing untouched.
+- **Retry.** A 5xx or no answer is repeated with the SAME `request_id`; it resumes at the failed step. Hooks run again, so
+  they must be idempotent. A 4xx is a refusal: nothing happened, do not repeat it.
+- **Errors** (`error_code`): 400 `invalid_request`, 401 `unauthorized`, 409 `shared_shop`, `request_conflict`,
+  `owner_of_live_tenant`, 502 `step_failed` (with `data.failed_step`), 503 `not_configured`.
+- **Billing records.** A tenant with invoices is torn down like any other: `archiveBusinessRows` moves what may go, blanks
+  names and contacts on what a law makes you keep, and `retained` says what stays and until when.
+
+## Wiring the sequence yourself
 
 ```php
 $sequence = new TenantDeprovisioningSequence(

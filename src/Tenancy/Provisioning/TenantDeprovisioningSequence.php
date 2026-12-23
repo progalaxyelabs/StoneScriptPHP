@@ -54,6 +54,27 @@ final class TenantDeprovisioningSequence
     ) {
     }
 
+    /**
+     * Would {@see deprovision()} accept this request? Changes nothing: a caller with work of its own to do first (cancelling
+     * recurring billing) asks here, so a refused request leaves everything as it was.
+     *
+     * @throws DeprovisioningException step validate_request
+     */
+    public function assertRemovable(DeprovisionRequest $request): void
+    {
+        $why = $request->violation($this->minRetentionDays);
+        if ($why !== null) {
+            throw new DeprovisioningException(DeprovisioningException::STEP_VALIDATE, $why);
+        }
+        if ($this->finishedRequest($request->tenantId, $request->requestId) !== null) {
+            return;
+        }
+        if ($this->main->getTenantStatus($request->tenantId) === null) {
+            throw new DeprovisioningException(DeprovisioningException::STEP_VALIDATE, 'Unknown tenant');
+        }
+        $this->assertSoleOwner($request);
+    }
+
     public function deprovision(DeprovisionRequest $request): DeprovisionResult
     {
         $why = $request->violation($this->minRetentionDays);
@@ -64,7 +85,8 @@ final class TenantDeprovisioningSequence
 
         $finished = $this->finishedRequest($tenantId, $request->requestId);
         if ($finished !== null) {
-            return new DeprovisionResult($tenantId, $finished, true, [], null, 0);
+            // The removal id again: a caller that lost the first answer still has to record when its dump may be destroyed.
+            return new DeprovisionResult($tenantId, $finished, true, [], $this->removalId($tenantId, $finished), 0);
         }
 
         $status = $this->main->getTenantStatus($tenantId);
@@ -84,7 +106,6 @@ final class TenantDeprovisioningSequence
 
         $steps = [];
         $rows = 0;
-        $removalId = null;
 
         $steps[] = $this->step($request, DeprovisioningException::STEP_STATUS, function () use ($request): array {
             $this->main->setTenantStatus($request->tenantId, MainTenantStore::STATUS_DEPROVISIONING);
@@ -123,11 +144,15 @@ final class TenantDeprovisioningSequence
 
         foreach ($steps as $s) {
             $rows += (int) ($s['detail']['rows'] ?? 0);
-            if ($s['step'] === DeprovisioningException::STEP_DATABASE && is_string($s['detail']['removal_id'] ?? null)) {
-                $removalId = $s['detail']['removal_id'];
-            }
         }
-        return new DeprovisionResult($tenantId, $request->requestId, false, $steps, $removalId, $rows);
+        return new DeprovisionResult($tenantId, $request->requestId, false, $steps, $this->removalId($tenantId, $request->requestId), $rows);
+    }
+
+    /** Read from the journal, not from this run: an overlapping run of the same request may be the one that removed the database. */
+    private function removalId(string $tenantId, string $requestId): ?string
+    {
+        $id = $this->journal->steps($tenantId, $requestId)[DeprovisioningException::STEP_DATABASE]['detail']['removal_id'] ?? null;
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     /**

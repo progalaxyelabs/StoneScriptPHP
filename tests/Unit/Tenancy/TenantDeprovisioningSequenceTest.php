@@ -270,6 +270,7 @@ final class TenantDeprovisioningSequenceTest extends TestCase
         foreach ([self::REQ, self::REQ2] as $id) {
             $again = $this->sequence()->deprovision($this->request($id));
             $this->assertTrue($again->alreadyCompleted);
+            $this->assertSame('removal-1', $again->databaseRemovalId, 'a caller that lost the first answer still learns it');
             $this->assertSame(self::REQ, $again->requestId, 'the ORIGINAL request id comes back');
         }
         $this->assertSame([], $this->log);
@@ -416,8 +417,8 @@ final class InMemoryDeprovisionJournal implements DeprovisionJournal
     {
         $key = "$tenantId|$requestId";
         $current = $this->rows[$key][$step]['status'] ?? null;
-        if (in_array($current, ['done', 'skipped'], true) && $status === 'failed') {
-            return; // the SQL function keeps a finished step finished
+        if (in_array($current, ['done', 'skipped'], true)) {
+            return; // the SQL function keeps the first result of a finished step
         }
         if (!isset($this->rows[$key])) {
             $this->order[] = $key;
