@@ -5,6 +5,16 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.5.3] - 2026-12-24
+
+PATCH. Client generator only.
+
+### Fixed
+- In a path with several placeholders, one named with an ECMAScript reserved word (`this`, `return`, `const`, `null`
+  and so on), or `data` or `params` where the method has that argument, produced TypeScript that did not compile. Such
+  a parameter now gets the `p_` prefix, as `default`, `delete`, `class` and a few others already did. `data`, `params`
+  and `options` are prefixed on every verb.
+
 ## [17.5.2] - 2026-12-24
 
 PATCH. Hardens the data download before the first use. If 17.5.0 already generated its SQL, run
