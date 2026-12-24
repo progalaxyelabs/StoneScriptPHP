@@ -1,0 +1,50 @@
+-- Framework data download: one page of one table, after the key of the previous page's last row. Ordered by the
+-- primary key (by physical position for a table without one). Every value comes back as text, so no number loses
+-- precision on the way.
+CREATE OR REPLACE FUNCTION framework_export_rows(p_table TEXT, p_after JSONB, p_limit INTEGER)
+RETURNS TABLE (o_row JSONB, o_key JSONB)
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    v_oid   OID;
+    v_cols  TEXT;
+    v_prev  TEXT;
+    v_key   TEXT;
+    v_where TEXT := '';
+BEGIN
+    SELECT c.oid INTO v_oid
+    FROM pg_class c
+    WHERE c.relnamespace = current_schema()::regnamespace
+      AND c.relname = p_table AND c.relkind IN ('r', 'p') AND NOT c.relispartition;
+    IF v_oid IS NULL THEN
+        RAISE EXCEPTION 'framework_export_rows: no table %', p_table;
+    END IF;
+
+    -- The row alias must not be a column name a tenant table could have: to_jsonb(alias) would read the column.
+    SELECT string_agg(format('framework_row.%I', a.attname), ', ' ORDER BY k.ord),
+           string_agg(format('r.%I', a.attname), ', ' ORDER BY k.ord),
+           string_agg(format('%L, framework_row.%I::TEXT', a.attname, a.attname), ', ' ORDER BY k.ord)
+    INTO v_cols, v_prev, v_key
+    FROM pg_index i
+    CROSS JOIN LATERAL unnest(i.indkey::SMALLINT[]) WITH ORDINALITY AS k(attnum, ord)
+    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+    WHERE i.indrelid = v_oid AND i.indisprimary;
+
+    IF v_cols IS NULL THEN
+        v_cols := 'framework_row.tableoid, framework_row.ctid';
+        v_key := '''o'', framework_row.tableoid::BIGINT, ''c'', framework_row.ctid::TEXT';
+        IF p_after IS NOT NULL THEN
+            v_where := 'WHERE (framework_row.tableoid, framework_row.ctid) > (($1->>''o'')::OID, ($1->>''c'')::TID)';
+        END IF;
+    ELSIF p_after IS NOT NULL THEN
+        v_where := format('WHERE (%s) > (SELECT %s FROM jsonb_populate_record(NULL::%I, $1) r)', v_cols, v_prev, p_table);
+    END IF;
+
+    RETURN QUERY EXECUTE format(
+        'SELECT (SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each_text(to_jsonb(framework_row)) e), jsonb_build_object(%s) '
+        'FROM %I framework_row %s ORDER BY %s LIMIT $2',
+        v_key, p_table, v_where, v_cols
+    ) USING p_after, p_limit;
+END;
+$$;

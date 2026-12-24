@@ -5,6 +5,20 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.5.0] - 2026-12-24
+
+MINOR. Additive: nothing changes for a platform until it adds the route. New dependency:
+`progalaxyelabs/stonescriptphp-export` (CSV rendering).
+
+### Added
+- **"Download my data" ships with the framework, next to delete.** `StoneScriptPHP\Tenancy\Export\TenantExportRoute`
+  answers a ZIP with one CSV per tenant table (every column but secrets) and `manifest.json` (row counts, export time).
+  A database that holds another tenant's data is refused. Numbers are written exactly as PostgreSQL gives them.
+  Owner only, 5 downloads an hour and one at a time, each recorded in `framework_data_exports`. Built on disk page by
+  page and sent in chunks. A platform subclasses it to add files or leave tables out. SQL:
+  `php stone generate tenant-export`, then migrate every tenant database.
+- `FileDownloadResponse`: a route can answer with a file from disk.
+
 ## [17.4.0] - 2026-12-23
 
 MINOR. Additive: nothing changes for a platform until it registers the routes.

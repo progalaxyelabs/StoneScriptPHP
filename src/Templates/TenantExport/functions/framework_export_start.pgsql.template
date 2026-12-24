@@ -1,0 +1,34 @@
+-- Framework data download: admit one download. Returns the new export id, or NULL with the seconds to wait when the
+-- hourly limit is reached or a download is still running (a run older than 10 minutes is taken as dead).
+CREATE OR REPLACE FUNCTION framework_export_start(p_identity_id TEXT, p_max_per_hour INTEGER)
+RETURNS TABLE (o_export_id BIGINT, o_retry_after INTEGER)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_wait INTEGER;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('framework_data_exports'));
+
+    IF EXISTS (SELECT 1 FROM framework_data_exports e
+               WHERE e.status = 'running' AND e.requested_at > now() - interval '10 minutes') THEN
+        RETURN QUERY SELECT NULL::BIGINT, 60;
+        RETURN;
+    END IF;
+
+    -- The wait ends when the oldest of the last p_max_per_hour downloads leaves the hour.
+    SELECT ceil(extract(epoch FROM (e.requested_at + interval '1 hour' - now())))::INTEGER INTO v_wait
+    FROM framework_data_exports e
+    WHERE e.requested_at > now() - interval '1 hour'
+    ORDER BY e.requested_at DESC
+    OFFSET greatest(p_max_per_hour, 1) - 1
+    LIMIT 1;
+    IF FOUND THEN
+        RETURN QUERY SELECT NULL::BIGINT, v_wait;
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    INSERT INTO framework_data_exports (identity_id) VALUES (p_identity_id)
+    RETURNING framework_data_exports.id, 0;
+END;
+$$;
