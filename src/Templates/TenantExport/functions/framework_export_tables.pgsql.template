@@ -1,0 +1,24 @@
+-- Framework data download: the tables of this database with their columns (partitions are read through their parent).
+CREATE OR REPLACE FUNCTION framework_export_tables()
+RETURNS TABLE (o_table TEXT, o_columns JSONB)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT c.relname::TEXT,
+           jsonb_agg(jsonb_build_object(
+               'name', a.attname,
+               'type', coalesce(base.typname, t.typname)
+           ) ORDER BY a.attnum)
+    FROM pg_class c
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    JOIN pg_type t ON t.oid = a.atttypid
+    LEFT JOIN pg_type base ON base.oid = t.typbasetype
+    WHERE c.relnamespace = current_schema()::regnamespace
+      AND c.relkind IN ('r', 'p')
+      AND NOT c.relispartition
+    GROUP BY c.relname
+    ORDER BY c.relname;
+END;
+$$;

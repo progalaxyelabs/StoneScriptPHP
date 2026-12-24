@@ -1,0 +1,38 @@
+-- Framework data download: the tables that show this database holds more than the given tenant: a tenant_id of
+-- another tenant, or a tenant registry (tenant_db_name) listing several. Any row returned means "do not export".
+CREATE OR REPLACE FUNCTION framework_export_foreign_data(p_tenant_id TEXT)
+RETURNS TABLE (o_table TEXT)
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    v_table RECORD;
+    v_found BOOLEAN;
+BEGIN
+    FOR v_table IN
+        SELECT c.relname, a.attname
+        FROM pg_class c
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE c.relnamespace = current_schema()::regnamespace
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
+          AND a.attname IN ('tenant_id', 'tenant_db_name')
+          -- Framework bookkeeping is never exported, and its tenant_id is the caller's, not the database's owner.
+          AND c.relname NOT LIKE 'framework\_%'
+        ORDER BY c.relname
+    LOOP
+        IF v_table.attname = 'tenant_id' THEN
+            EXECUTE format(
+                'SELECT EXISTS (SELECT 1 FROM %I x WHERE lower(x.tenant_id::TEXT) NOT IN ('''', lower($1)))',
+                v_table.relname
+            ) INTO v_found USING p_tenant_id;
+        ELSE
+            EXECUTE format('SELECT count(*) > 1 FROM (SELECT 1 FROM %I LIMIT 2) x', v_table.relname) INTO v_found;
+        END IF;
+        IF v_found THEN
+            o_table := v_table.relname;
+            RETURN NEXT;
+        END IF;
+    END LOOP;
+END;
+$$;

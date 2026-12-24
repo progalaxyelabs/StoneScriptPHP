@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace StoneScriptPHP\Http;
 
 use StoneScriptPHP\ApiResponse;
+use StoneScriptPHP\FileDownloadResponse;
 use StoneScriptPHP\HtmlResponse;
 use StoneScriptPHP\RedirectResponse;
 
@@ -35,6 +36,12 @@ final class ResponseEmitter
             // A redirect has never carried a body or Content-Type here; keep that.
             $body = '';
             $contentType = null;
+        } elseif ($response instanceof FileDownloadResponse) {
+            $contentType = $response->contentType;
+            $body = '';   // streamed by emit(), never held here
+            $headers['Content-Disposition'] = 'attachment; filename="' . preg_replace('/[^A-Za-z0-9._-]+/', '-', $response->filename) . '"';
+            $headers['Content-Length'] = (string) (is_file($response->path) ? filesize($response->path) : 0);
+            $headers['Cache-Control'] = 'no-store';
         } elseif ($response instanceof HtmlResponse) {
             $contentType = 'text/html; charset=utf-8';
             $body = $response->html;
@@ -62,7 +69,7 @@ final class ResponseEmitter
         } elseif (strtoupper($method) === 'HEAD') {
             // Same Content-Length a GET would carry; body itself suppressed. A probe (handler not run)
             // and any event stream have no known length: never advertise one.
-            if (!$response->headProbe) {
+            if (!$response->headProbe && !($response instanceof FileDownloadResponse)) {
                 $headers['Content-Length'] = (string) strlen($body);
             }
             $body = '';
@@ -85,5 +92,32 @@ final class ResponseEmitter
             }
         }
         echo $out['body'];
+        if ($response instanceof FileDownloadResponse && strtoupper($method) !== 'HEAD') {
+            self::sendFile($response);
+        }
+    }
+
+    private static function sendFile(FileDownloadResponse $response): void
+    {
+        $handle = is_file($response->path) ? fopen($response->path, 'rb') : false;
+        if ($handle === false) {
+            return;
+        }
+        while (!feof($handle)) {
+            $chunk = fread($handle, 65536);
+            if ($chunk === false) {
+                break;
+            }
+            echo $chunk;
+            // Hand each chunk to the client, or an output buffer would collect the whole file in memory.
+            if (ob_get_level() > 0) {
+                ob_flush();
+            }
+            flush();
+        }
+        fclose($handle);
+        if ($response->deleteAfterSend) {
+            @unlink($response->path);
+        }
     }
 }

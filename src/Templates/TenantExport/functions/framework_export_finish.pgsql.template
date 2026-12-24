@@ -1,0 +1,12 @@
+-- Framework data download: record how a download ended.
+CREATE OR REPLACE FUNCTION framework_export_finish(
+    p_export_id BIGINT, p_status TEXT, p_files INTEGER, p_rows BIGINT, p_bytes BIGINT)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE framework_data_exports
+    SET status = p_status, files = p_files, total_rows = p_rows, bytes = p_bytes, finished_at = now()
+    WHERE id = p_export_id;
+END;
+$$;

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "79264c9606ca44a45787dc248e2f4e51",
+    "content-hash": "0f9ced0658dbb47e82d3c53a87d58daf",
     "packages": [
         {
             "name": "firebase/php-jwt",
@@ -271,6 +271,52 @@
                 "source": "https://github.com/progalaxyelabs/stonescriptdb-gateway-client/tree/v4.2.0"
             },
             "time": "2026-11-06T18:12:22+00:00"
+        },
+        {
+            "name": "progalaxyelabs/stonescriptphp-export",
+            "version": "0.2.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/progalaxyelabs/stonescriptphp-export.git",
+                "reference": "52f3e60116fdf6453b7d8aa03937018fd4e20127"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/progalaxyelabs/stonescriptphp-export/zipball/52f3e60116fdf6453b7d8aa03937018fd4e20127",
+                "reference": "52f3e60116fdf6453b7d8aa03937018fd4e20127",
+                "shasum": ""
+            },
+            "require": {
+                "ext-mbstring": "*",
+                "php": "^8.2"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^11.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "StoneScriptPHP\\Export\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Presentation-only report export for StoneScriptPHP apps: renders already-calculated rows plus a language-neutral format spec into CSV (BOM, formula-injection guard) and A4 PDF tables with Indian number/date display. Never computes. Dependency-free.",
+            "homepage": "https://stonescriptphp.org",
+            "keywords": [
+                "csv",
+                "export",
+                "pdf",
+                "reports",
+                "stonescriptphp"
+            ],
+            "support": {
+                "issues": "https://github.com/progalaxyelabs/stonescriptphp-export/issues",
+                "source": "https://github.com/progalaxyelabs/stonescriptphp-export/tree/v0.2.0"
+            },
+            "time": "2026-12-23T17:05:55+00:00"
         },
         {
             "name": "symfony/polyfill-ctype",
