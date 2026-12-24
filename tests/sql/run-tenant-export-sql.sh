@@ -72,13 +72,17 @@ check "long numeric keys pages" "$(page_all wide_keys 2)" "5 5"
 check "exact numbers as text" "$(val "SELECT o_row->>'big' || ' ' || (o_row->>'price') || ' ' || jsonb_typeof(o_row->'price') FROM framework_export_rows('items', NULL, 1)")" "12345678901234567890.123 1.50 string"
 case "$(val "SELECT * FROM framework_export_rows('pg_class', NULL, 1)")" in *"no table pg_class"*) echo "ok   system table refused";; *) echo "FAIL system table readable"; FAILS=$((FAILS + 1));; esac
 
-check "first download admitted" "$(val "SELECT o_export_id IS NOT NULL FROM framework_export_start('u1', 2)")" "t"
-check "second refused while running" "$(val "SELECT coalesce(o_export_id::text, 'no') || ' ' || o_retry_after FROM framework_export_start('u1', 2)")" "no 60"
+check "first download admitted" "$(val "SELECT o_export_id IS NOT NULL FROM framework_export_start('u1', 2, 600)")" "t"
+check "second refused while running" "$(val "SELECT coalesce(o_export_id::text, 'no') || ' ' || o_retry_after FROM framework_export_start('u1', 2, 600)")" "no 60"
 val "SELECT framework_export_finish(1, 'completed', 3, 40, 1000)" >/dev/null
 check "recorded" "$(val "SELECT status || ' ' || files || ' ' || total_rows || ' ' || (finished_at IS NOT NULL) FROM framework_data_exports WHERE id = 1")" "completed 3 40 true"
-check "second admitted" "$(val "SELECT o_export_id IS NOT NULL FROM framework_export_start('u1', 2)")" "t"
+check "second admitted" "$(val "SELECT o_export_id IS NOT NULL FROM framework_export_start('u1', 2, 600)")" "t"
 val "SELECT framework_export_finish(2, 'completed', 3, 40, 1000)" >/dev/null
-check "third over the hourly limit" "$(val "SELECT o_export_id IS NULL AND o_retry_after BETWEEN 3500 AND 3600 FROM framework_export_start('u1', 2)")" "t"
+check "third over the hourly limit" "$(val "SELECT o_export_id IS NULL AND o_retry_after BETWEEN 3500 AND 3600 FROM framework_export_start('u1', 2, 600)")" "t"
+
+sql -c "TRUNCATE framework_data_exports; INSERT INTO framework_data_exports (identity_id, requested_at) VALUES ('u1', now() - interval '5 minutes')" >/dev/null
+check "a run inside the window blocks" "$(val "SELECT o_export_id IS NULL FROM framework_export_start('u1', 5, 600)")" "t"
+check "a run older than the window is dead" "$(val "SELECT o_export_id IS NOT NULL FROM framework_export_start('u1', 5, 240)")" "t"
 
 ME=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 foreign() { val "SELECT coalesce(string_agg(o_table, ',' ORDER BY o_table), 'none') FROM framework_export_foreign_data('$ME')"; }

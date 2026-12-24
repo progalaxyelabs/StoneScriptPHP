@@ -39,6 +39,9 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
 
     private ?TenantTableReader $reader = null;
 
+    /** The admitted download whose end is not recorded yet. */
+    private ?int $running = null;
+
     /** @var callable(string, array<int,mixed>):array<int,array<string,mixed>> */
     private $call;
 
@@ -55,6 +58,7 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
 
     public function process(): ApiResponse
     {
+        TenantExportArchive::removeAbandoned();
         $user = auth();
         $identityId = (string) ($user->user_id ?? '');
         $tenantId = (string) ($user->tenant_id ?? '');
@@ -71,7 +75,14 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
             return res_error('Only the owner can download all the data.', 403);
         }
 
-        @set_time_limit($this->timeLimitSeconds());
+        if (!$this->zipInstalled()) {
+            log_error('Data download is not available: the PHP extension ext-zip (ZipArchive) is not installed');
+            return res_error('The download is not available right now.', 500);
+        }
+        $limit = $this->timeLimitSeconds();
+        // Time waiting on the database does not count against the PHP limit, so a live run can take longer than it.
+        $deadAfter = $limit > 0 ? 2 * $limit : TenantExportArchive::ABANDONED_AFTER;
+        @set_time_limit($limit);
         try {
             // Whatever the routing says, the data itself must be one tenant's: a shared database is never exported.
             $foreign = ($this->call)('framework_export_foreign_data', [$tenantId]);
@@ -80,7 +91,7 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
                     . implode(', ', array_column($foreign, 'o_table')) . ')');
                 return res_error('Only the owner can download all the data.', 403);
             }
-            $start = ($this->call)('framework_export_start', [$identityId, $this->maxPerHour()])[0] ?? [];
+            $start = ($this->call)('framework_export_start', [$identityId, $this->maxPerHour(), $deadAfter])[0] ?? [];
         } catch (\Throwable $e) {
             log_error('Data download could not start: ' . $e->getMessage());
             return res_error('The download is not available right now. Please try again.', 500);
@@ -91,6 +102,9 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
             return res_error("A download was made a little while ago. Please try again in $minutes minute(s).", 429);
         }
 
+        $this->running = $exportId;
+        register_shutdown_function($this->recordFatal(...));
+
         $archive = null;
         try {
             $archive = new TenantExportArchive();
@@ -98,6 +112,9 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
             $this->extraFiles($archive);
             $files = $archive->fileCount();
             $rows = $archive->totalRows();
+            // The compression is one call into the zip library: PHP running out of time in there kills the process
+            // without any cleanup, so it gets the whole limit to itself.
+            @set_time_limit($limit);
             $path = $archive->finish(['tenant_id' => $tenantId, 'left_out' => $this->reader()->leftOut()]);
         } catch (\Throwable $e) {
             $archive?->discard();
@@ -116,6 +133,15 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
 
     /** @return list<string> tables that are not the tenant's data (caches, indexes) */
     protected function excludedTables(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return list<string> tables left out because they look like a session store or key/value settings, but are the
+     *                      tenant's data (class_sessions, say). Their secret columns stay out.
+     */
+    protected function includedTables(): array
     {
         return [];
     }
@@ -161,6 +187,11 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
         return 300;
     }
 
+    protected function zipInstalled(): bool
+    {
+        return class_exists(\ZipArchive::class);
+    }
+
     protected function filename(): string
     {
         return 'data-' . gmdate('Y-m-d') . '.zip';
@@ -171,11 +202,39 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
         return $this->reader ??= new TenantTableReader($this->call);
     }
 
+    /**
+     * What a download would hold, without reading a row (`php stone tenant-export:preview`).
+     *
+     * @return array{tables:list<array{table:string,columns:list<array{key:string,label:string,type:string}>}>,
+     *     left_out:array{tables:list<string>,columns:list<string>}, unmatched:list<string>} unmatched: names from the
+     *     hooks that had no effect, a typing mistake most likely
+     */
+    public function preview(): array
+    {
+        $tables = $this->exportedTables();
+        $out = $this->reader()->leftOut();
+        $unmatched = [
+            ...array_diff($this->excludedTables(), $out['tables']),
+            ...array_filter(
+                array_diff($this->excludedColumns(), $out['columns']),
+                static fn (string $c): bool => !in_array(strstr($c, '.', true), $out['tables'], true),
+            ),
+            ...array_diff($this->includedTables(), array_column($tables, 'table')),
+        ];
+        return ['tables' => $tables, 'left_out' => $out, 'unmatched' => $unmatched];
+    }
+
+    /** @return list<array{table:string,columns:list<array{key:string,label:string,type:string}>}> */
+    private function exportedTables(): array
+    {
+        return $this->reader()->tables($this->excludedTables(), $this->excludedColumns(), $this->includedTables());
+    }
+
     private function addTables(TenantExportArchive $archive): void
     {
         $folder = trim($this->tablesFolder(), '/');
         $used = [];
-        foreach ($this->reader()->tables($this->excludedTables(), $this->excludedColumns()) as $table) {
+        foreach ($this->exportedTables() as $table) {
             $name = preg_replace('/[^A-Za-z0-9_]+/', '_', $table['table']);
             // "Loose Notes" and "Loose_Notes" must not end up as one file.
             for ($base = $name, $n = 2; isset($used[strtolower($name)]); $n++) {
@@ -187,8 +246,18 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
         }
     }
 
+    /** A memory or time-limit fatal skips every catch: without this the row would stay 'running' and block a retry. */
+    private function recordFatal(): void
+    {
+        if ($this->running !== null) {
+            @set_time_limit(30);
+            $this->record($this->running, 'failed', 0, 0, 0);
+        }
+    }
+
     private function record(int $exportId, string $status, int $files, int $rows, int $bytes): void
     {
+        $this->running = null;
         try {
             ($this->call)('framework_export_finish', [$exportId, $status, $files, $rows, $bytes]);
             if ($status === 'completed') {

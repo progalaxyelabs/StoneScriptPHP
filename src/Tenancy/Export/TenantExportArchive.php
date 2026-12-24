@@ -13,6 +13,9 @@ use StoneScriptPHP\Export\ReportSpec;
  */
 final class TenantExportArchive
 {
+    /** Seconds after which a temporary file belongs to no running download. */
+    public const ABANDONED_AFTER = 6 * 3600;
+
     private const CHUNK = 500;
 
     private readonly string $zipPath;
@@ -29,7 +32,6 @@ final class TenantExportArchive
         if (!class_exists(\ZipArchive::class)) {
             throw new \RuntimeException('The PHP zip extension (ext-zip) is required for the data download');
         }
-        self::removeAbandoned();
         $this->zipPath = self::temporaryFile();
         $this->zip = new \ZipArchive();
         if ($this->zip->open($this->zipPath, \ZipArchive::OVERWRITE) !== true) {
@@ -40,11 +42,11 @@ final class TenantExportArchive
     }
 
     /** Files of a request that was killed outright (no shutdown handler ran). */
-    private static function removeAbandoned(): void
+    public static function removeAbandoned(): void
     {
         foreach (glob(sys_get_temp_dir() . '/ssp_export_*') ?: [] as $path) {
             // Well beyond any export still running (time waiting on the database does not count against the limit).
-            if ((int) @filemtime($path) < time() - 6 * 3600) {
+            if ((int) @filemtime($path) < time() - self::ABANDONED_AFTER) {
                 @unlink($path);
             }
         }

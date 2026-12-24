@@ -1,6 +1,7 @@
 -- Framework data download: admit one download. Returns the new export id, or NULL with the seconds to wait when the
--- hourly limit is reached or a download is still running (a run older than 10 minutes is taken as dead).
-CREATE OR REPLACE FUNCTION framework_export_start(p_identity_id TEXT, p_max_per_hour INTEGER)
+-- hourly limit is reached or a download is still running (a run older than p_dead_after seconds is taken
+-- as dead: the process was killed before it could record the end).
+CREATE OR REPLACE FUNCTION framework_export_start(p_identity_id TEXT, p_max_per_hour INTEGER, p_dead_after INTEGER)
 RETURNS TABLE (o_export_id BIGINT, o_retry_after INTEGER)
 LANGUAGE plpgsql
 AS $$
@@ -10,7 +11,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('framework_data_exports'));
 
     IF EXISTS (SELECT 1 FROM framework_data_exports e
-               WHERE e.status = 'running' AND e.requested_at > now() - interval '10 minutes') THEN
+               WHERE e.status = 'running' AND e.requested_at > now() - make_interval(secs => p_dead_after)) THEN
         RETURN QUERY SELECT NULL::BIGINT, 60;
         RETURN;
     END IF;

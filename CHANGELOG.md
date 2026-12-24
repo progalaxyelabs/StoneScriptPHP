@@ -5,6 +5,30 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.5.2] - 2026-12-24
+
+PATCH. Hardens the data download before the first use. If 17.5.0 already generated its SQL, run
+`php stone generate tenant-export --update` and migrate: `framework_export_start` takes a third parameter.
+
+### Added
+- `php stone tenant-export:preview` lists the tables and columns a download would hold and those left out, without
+  reading a row. Run it and review the list before adding the route.
+- `TenantExportRoute::includedTables()` keeps a session or settings table that is the tenant's data.
+- `contrib/tmpfiles.d/`: a systemd rule for files left by a killed PHP worker.
+
+### Changed
+- More secrets are recognised: `pwd`, `*_pass`, verification, reset, MFA and backup codes, `hmac*`, cookies, webhook URLs,
+  `mpin` and login PINs, also in camelCase. `*_sessions` tables and key/value settings tables are left out whole.
+- Without `ext-zip` (now in composer `suggest`) the log names the extension and no download is used up.
+- A dead download blocks the next one for twice `timeLimitSeconds()`, no longer a fixed 10 minutes.
+
+### Fixed
+- **Cleanup after a PHP fatal error never ran.** The framework's fatal-error handler ended the process before the other
+  shutdown functions, so the request log missed the request and the download left its files behind. They all run now,
+  and a download that dies this way is recorded as `failed`.
+- Postal PIN columns (`pin`, `from_pin`, `delivery_pin`) and names like `secretary_name` are exported again.
+- Files older than six hours are removed whenever the route is called, not only when a download starts.
+
 ## [17.5.1] - 2026-12-24
 
 PATCH. Fix.
