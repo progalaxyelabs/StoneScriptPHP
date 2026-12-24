@@ -711,10 +711,21 @@ function pathParamNames(string $path, string $serviceName, bool $isTenantScoped)
     if (count($m[1]) === 1) {
         return ['id'];
     }
+    // Names a path parameter cannot take: the arguments the generated method already declares,
+    // and the words ECMAScript (strict mode, ES modules) does not allow as a parameter name.
+    $reserved = [
+        'data', 'params', 'options',
+        'arguments', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',
+        'default', 'delete', 'do', 'else', 'enum', 'eval', 'export', 'extends', 'false', 'finally',
+        'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let',
+        'new', 'null', 'of', 'package', 'private', 'protected', 'public', 'return', 'static',
+        'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while',
+        'with', 'yield',
+    ];
     $names = [];
     foreach ($m[1] as $raw) {
         $n = preg_replace('/[^A-Za-z0-9_]/', '_', $raw) ?? 'id';
-        if ($n === '' || ctype_digit($n[0]) || in_array($n, ['default', 'delete', 'class', 'function', 'new', 'var', 'in', 'of'], true)) {
+        if ($n === '' || ctype_digit($n[0]) || in_array($n, $reserved, true)) {
             $n = 'p_' . $n;
         }
         $base = $n;
