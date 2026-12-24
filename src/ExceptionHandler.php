@@ -113,6 +113,13 @@ class ExceptionHandler
 
         // Check if it's a fatal error
         if (in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+            // After "Allowed memory size exhausted" there may be nothing left for this handler and the ones after it.
+            $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+            $needed = memory_get_usage(true) + 16 * 1024 * 1024;
+            if ($limit > 0 && $limit < $needed) {
+                @ini_set('memory_limit', (string) $needed);
+            }
+
             // §5 — stamp into request-scoped context BEFORE rendering so the
             // RequestLogger shutdown function (registered later) can read it.
             RequestContext::captureFatalError($error);
@@ -216,7 +223,7 @@ class ExceptionHandler
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD') {
             echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         }
-        exit(1);
+        // No exit here: it would skip every shutdown function registered later (request log, temporary-file cleanup).
     }
 
     /**

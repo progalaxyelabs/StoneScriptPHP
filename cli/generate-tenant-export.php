@@ -87,5 +87,6 @@ echo "\nNext steps:\n";
 echo $hasTenant
     ? "  1. every existing tenant database: php stone gateway:migrate-tenant --database-id=<uuid> (new tenants get it at provisioning)\n"
     : "  1. php stone gateway:migrate-main\n";
-echo "  2. add the route, owner only:\n";
+echo "  2. review what would be exported: php stone tenant-export:preview" . ($hasTenant ? ' --tenant=<uuid>' : '') . "\n";
+echo "  3. add the route, owner only:\n";
 echo "     '/portal/tenant/{tenantId}/export' => \\StoneScriptPHP\\Tenancy\\Export\\TenantExportRoute::class (or your subclass)\n";

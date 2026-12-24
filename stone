@@ -186,6 +186,10 @@ $commands = [
         'description' => 'Apply config/tenant-privileges.php to every provisioned tenant database (idempotent; --tenant=<uuid>, --dry-run)',
         'file' => 'cli/tenancy-seed-privileges.php',
     ],
+    'tenant-export:preview' => [
+        'description' => 'List the tables and columns a data download would hold and those left out (--tenant=<uuid>, --route=<class>); reads no rows',
+        'file' => 'cli/tenant-export-preview.php',
+    ],
     'tenancy:preflight' => [
         'description' => 'MANDATORY before LEGACY_TENANCY=false: fails if a provisioned tenant has a role with users but zero privileges',
         'file' => 'cli/tenancy-preflight.php',
@@ -297,6 +301,7 @@ if ($command === 'help' || $command === '--help' || $command === '-h') {
     echo "  php stone generate soft-delete          # Scaffold soft-delete columns + 7-day purge + read filters\n";
     echo "  php stone generate data-export          # Scaffold async streaming data-export jobs + worker\n";
     echo "  php stone generate tenant-export        # SQL for the owner's \"Download my data\" ZIP (TenantExportRoute)\n";
+    echo "  php stone tenant-export:preview --tenant=<uuid>  # What that ZIP would hold; review before adding the route\n";
     echo "  php stone generate auth:google          # Generate Google OAuth\n";
     echo "  php stone generate cache:redis          # Generate Redis caching\n";
     echo "  php stone generate jwt                  # Generate JWT RSA keys\n";

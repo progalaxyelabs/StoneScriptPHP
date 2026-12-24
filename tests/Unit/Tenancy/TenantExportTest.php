@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace StoneScriptPHP\Tests\Unit\Tenancy;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use StoneScriptPHP\Auth\AuthContext;
 use StoneScriptPHP\Auth\AuthenticatedUser;
@@ -180,7 +181,7 @@ final class TenantExportTest extends TestCase
             ['o_table' => 'api_keys', 'o_columns' => [$column('id')]],
             ['o_table' => 'auth_refresh_tokens', 'o_columns' => [$column('id')]],
             ['o_table' => 'webhook_subscriptions', 'o_columns' => array_map($column, [
-                'id', 'access_key', 'signing_key', 'credentials', 'pin', 'reset_token', 'token_number', 'pin_code', 'notes',
+                'id', 'access_key', 'signing_key', 'credentials', 'login_pin', 'reset_token', 'token_number', 'pin_code', 'notes',
             ])],
         ]);
         $tables = $reader->tables([], ['webhook_subscriptions.notes']);
@@ -248,6 +249,313 @@ final class TenantExportTest extends TestCase
         )]]);
 
         self::assertSame($data, array_column($reader->tables()[0]['columns'], 'key'));
+    }
+
+    /** @return iterable<string,array{string}> */
+    public static function secretColumns(): iterable
+    {
+        foreach ([
+            'mpin', 'tpin', 'pin_hash', 'mpin_hash', 'login_pin', 'user_pin', 'staff_pin', 'pinHash',
+            'owner_pin', 'kiosk_pin', 'new_pin', 'customer_login_pin', 'loginPin', 'mpin_code', 'login_pin_code',
+            'pwd', 'user_pwd', 'pass', 'pass_hash', 'smtp_pass', 'db_pass', 'smtpPass',
+            'verification_code', 'reset_code', 'otp', 'otps', 'otp_code', 'otp_codes', 'OTPCode', 'login_otp', 'mfa_code',
+            'mfa_codes', 'backup_code', 'backup_codes', 'backup_codes_hash', 'recovery_codes', 'code_hash',
+            'hmac', 'hmac_key', 'request_hmac', 'secret', 'app_secret_value', 'client_secrets', 'razorpay_secret_live',
+            'cookie', 'cookies', 'session_cookie', 'webhook_url', 'slack_webhook_url', 'webhook_urls', 'passkey',
+        ] as $name) {
+            yield $name => [$name];
+        }
+    }
+
+    #[DataProvider('secretColumns')]
+    public function test_secret_column_is_left_out(string $name): void
+    {
+        self::assertSame(['id'], $this->exportedColumns(['id', $name]));
+    }
+
+    /** @return iterable<string,array{string}> */
+    public static function dataColumns(): iterable
+    {
+        foreach ([
+            'pin', 'from_pin', 'to_pin', 'delivery_pin', 'pin_code', 'pincode', 'PIN',
+            'customer_delivery_pin', 'branch_pin', 'consignee_pin', 'deliveryPin', 'customer_pin_code', 'shipping', 'pinned',
+            'state_code', 'hsn_code', 'reason_code', 'codes', 'verification_status', 'verified_at', 'otp_verified',
+            'pass_percent', 'passed', 'passport_number', 'compass', 'secretary_name', 'cookie_consent', 'website_url',
+            'webhook_status', 'item_key', 'content_hash', 'session_id',
+        ] as $name) {
+            yield $name => [$name];
+        }
+    }
+
+    #[DataProvider('dataColumns')]
+    public function test_data_column_is_kept(string $name): void
+    {
+        self::assertSame(['id', $name], $this->exportedColumns(['id', $name]));
+    }
+
+    /** @param list<string> $names @return list<string> */
+    private function exportedColumns(array $names): array
+    {
+        return array_column(self::readerOf(['t' => $names])->tables()[0]['columns'], 'key');
+    }
+
+    /** @param array<string,list<string>> $tables table => columns */
+    private static function readerOf(array $tables): TenantTableReader
+    {
+        return new TenantTableReader(static fn (): array => array_map(
+            static fn (string $table, array $columns): array => [
+                'o_table' => $table,
+                'o_columns' => array_map(static fn (string $n): array => ['name' => $n, 'type' => 'text'], $columns),
+            ],
+            array_keys($tables),
+            $tables,
+        ));
+    }
+
+    public function test_session_stores_and_key_value_settings_are_left_out(): void
+    {
+        $out = [
+            'sessions' => ['id', 'payload'],
+            'user_sessions' => ['id', 'ip_address'],
+            'device_pairing_sessions' => ['id'],
+            'session' => ['sid', 'sess'],
+            'userSessions' => ['id'],
+            'settings' => ['id', 'setting_key', 'setting_value'],
+            'app_settings' => ['key', 'value'],
+            'config' => ['config_key', 'config_value', 'note'],
+            'mail_config' => ['name', 'value'],
+            'site_settings' => ['key', 'value_json'],
+            'configs' => ['key', 'val'],
+        ];
+        $kept = [
+            // one typed column per setting: the column filter sees each name
+            'store_settings' => ['id', 'store_name', 'invoice_prefix'],
+            'product_attributes' => ['id', 'key', 'value'],
+            'session_notes' => ['id', 'note'],
+        ];
+        $reader = self::readerOf($out + $kept);
+
+        self::assertSame(array_keys($kept), array_column($reader->tables(), 'table'));
+        self::assertSame(array_keys($out), $reader->leftOut()['tables']);
+    }
+
+    public function test_a_platform_can_keep_a_session_table_but_never_a_credential_store(): void
+    {
+        $reader = self::readerOf(['class_sessions' => ['id', 'topic', 'join_token'], 'api_keys' => ['id'], 'pos_sessions' => ['id']]);
+        $tables = $reader->tables(['pos_sessions'], [], ['class_sessions', 'api_keys', 'pos_sessions']);
+
+        self::assertSame(['class_sessions'], array_column($tables, 'table'));
+        self::assertSame(['id', 'topic'], array_column($tables[0]['columns'], 'key'));
+    }
+
+    public function test_preview_reads_no_row_and_reports_hook_names_without_effect(): void
+    {
+        $route = new class ($this->database()) extends TenantExportRoute {
+            protected function excludedTables(): array
+            {
+                return ['search_cache', 'serach_index'];
+            }
+
+            protected function excludedColumns(): array
+            {
+                return ['items.footprint', 'items.nope', 'search_cache.id'];
+            }
+
+            protected function includedTables(): array
+            {
+                return ['class_sessions'];
+            }
+        };
+        $preview = $route->preview();
+
+        self::assertSame(['id', 'item_name', 'balance'], array_column($preview['tables'][0]['columns'], 'key'));
+        self::assertSame(['framework_audit_records', 'search_cache'], $preview['left_out']['tables']);
+        self::assertSame(['items.password_hash', 'items.footprint', 'items.api_key'], $preview['left_out']['columns']);
+        self::assertSame(['serach_index', 'items.nope', 'class_sessions'], $preview['unmatched']);
+        self::assertSame(['framework_export_tables'], array_column($this->calls, 0));
+    }
+
+    public function test_preview_command(): void
+    {
+        $project = new CliProjectHarness();
+        try {
+            $autoload = $project->dir . '/vendor/autoload.php';
+            $rows = [
+                ['o_table' => 'items', 'o_columns' => '[{"name":"id","type":"int4"},{"name":"mpin","type":"text"},{"name":"notes","type":"text"}]'],
+                ['o_table' => 'sessions', 'o_columns' => '[{"name":"id","type":"int4"}]'],
+            ];
+            file_put_contents($autoload, (string) file_get_contents($autoload)
+                . '\StoneScriptPHP\Database::fake(["framework_export_tables" => ' . var_export($rows, true) . "]);\n"
+                . 'class AppExport extends \StoneScriptPHP\Tenancy\Export\TenantExportRoute {'
+                . ' protected function excludedColumns(): array { return ["items.notes"]; } }' . "\n"
+                . 'class TypoExport extends \StoneScriptPHP\Tenancy\Export\TenantExportRoute {'
+                . ' protected function excludedTables(): array { return ["itms"]; } }' . "\n");
+
+            [$status, $out] = $project->stone(['tenant-export:preview']);
+            self::assertSame(0, $status, $out);
+            self::assertStringContainsString("EXPORTED: 1 table(s)\n  items: id, notes\n", $out);
+            self::assertStringContainsString("LEFT OUT: 1 tables\n  sessions\n", $out);
+            self::assertStringContainsString("LEFT OUT: 1 columns\n  items.mpin\n", $out);
+
+            [$status, $out] = $project->stone(['tenant-export:preview', '--route=AppExport']);
+            self::assertSame(0, $status, $out);
+            self::assertStringContainsString("  items: id\n", $out);
+
+            [$status, $out] = $project->stone(['tenant-export:preview', '--route=TypoExport']);
+            self::assertSame(1, $status);
+            self::assertStringContainsString('no effect here: itms', $out);
+
+            self::assertSame(1, $project->stone(['tenant-export:preview', '--route=stdClass'])[0]);
+            self::assertSame(1, $project->stone(['tenant-export:preview', '--rout=x'])[0]);
+
+            $project->write('src/postgresql/tenant/postgresql/tables/things.pgsql', '');
+            [$status, $out] = $project->stone(['tenant-export:preview']);
+            self::assertSame(1, $status);
+            self::assertStringContainsString('--tenant=<uuid> is required', $out);
+            [$status, $out] = $project->stone(['tenant-export:preview', '--tenant=' . self::TENANT]);
+            self::assertSame(0, $status, $out);
+            self::assertStringContainsString('for tenant ' . self::TENANT, $out);
+        } finally {
+            $project->cleanup();
+        }
+    }
+
+    public function test_missing_zip_extension_is_a_500_that_names_it_and_uses_up_no_download(): void
+    {
+        $this->signIn();
+        $route = new class ($this->database()) extends TenantExportRoute {
+            protected function isOwner(string $identityId, string $tenantId): bool
+            {
+                return true;
+            }
+
+            protected function routedTenant(string $tenantId): ?string
+            {
+                return $tenantId;
+            }
+
+            protected function zipInstalled(): bool
+            {
+                return false;
+            }
+        };
+        $dir = sys_get_temp_dir() . '/ssp-log-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        $previous = getenv('STONESCRIPTPHP_LOG_DIR');
+        putenv("STONESCRIPTPHP_LOG_DIR=$dir");
+        try {
+            $response = $route->process();
+            $logged = implode('', array_map(file_get_contents(...), glob("$dir/*") ?: []));
+        } finally {
+            putenv('STONESCRIPTPHP_LOG_DIR' . ($previous === false ? '' : "=$previous"));
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
+
+        self::assertSame(500, $response->httpStatusCode);
+        self::assertStringNotContainsString('zip', $response->message);
+        self::assertStringContainsString('ext-zip (ZipArchive) is not installed', $logged);
+        self::assertSame([], $this->calls);
+    }
+
+    public function test_the_dead_run_window_follows_the_time_limit(): void
+    {
+        $this->signIn();
+        foreach ([300 => 600, 1200 => 2400, 0 => 21600] as $limit => $window) {
+            $this->calls = [];
+            $route = new class ($this->database(['o_export_id' => null]), $limit) extends TenantExportRoute {
+                public function __construct(\Closure $db, private readonly int $limit)
+                {
+                    parent::__construct($db);
+                }
+
+                protected function isOwner(string $identityId, string $tenantId): bool
+                {
+                    return true;
+                }
+
+                protected function routedTenant(string $tenantId): ?string
+                {
+                    return $tenantId;
+                }
+
+                protected function timeLimitSeconds(): int
+                {
+                    return $this->limit;
+                }
+            };
+            self::assertSame(429, $route->process()->httpStatusCode);
+            self::assertSame([self::OWNER, 5, $window], $this->calls[1][1]);
+        }
+        set_time_limit(0);
+    }
+
+    public function test_files_of_a_killed_worker_are_removed_on_entry_even_when_the_request_is_refused(): void
+    {
+        $old = (string) tempnam(sys_get_temp_dir(), 'ssp_export_');
+        $live = (string) tempnam(sys_get_temp_dir(), 'ssp_export_');
+        touch($old, time() - 6 * 3600 - 60);
+        touch($live, time() - 5 * 3600);
+        try {
+            self::assertSame(401, $this->route($this->database())->process()->httpStatusCode);
+            self::assertFileDoesNotExist($old);
+            self::assertFileExists($live);
+        } finally {
+            @unlink($live);
+        }
+    }
+
+    /** @return iterable<string,array{string,string}> */
+    public static function fatals(): iterable
+    {
+        yield 'memory' => ['$a = []; while (true) { $a[] = str_repeat("x", 100000); }', 'Allowed memory size'];
+        yield 'time limit' => ['while (true) { md5("x"); }', 'Maximum execution time'];
+    }
+
+    /** In a process of its own, with the framework's own fatal handler installed as in a running app. */
+    #[DataProvider('fatals')]
+    public function test_a_fatal_marks_the_download_failed_and_leaves_no_file(string $body, string $error): void
+    {
+        $dir = sys_get_temp_dir() . '/ssp-fatal-' . bin2hex(random_bytes(6));
+        mkdir($dir . '/tmp', 0700, true);
+        $script = '<?php require ' . var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true) . ';
+            use StoneScriptPHP\Tenancy\Export\{TenantExportArchive, TenantExportRoute};
+            StoneScriptPHP\ExceptionHandler::getInstance()->register();
+            StoneScriptPHP\Auth\AuthContext::setUser(StoneScriptPHP\Auth\AuthenticatedUser::fromPayload(
+                ["identity_id" => "' . self::OWNER . '", "tenant_id" => "' . self::TENANT . '"]));
+            final class R extends TenantExportRoute {
+                protected function isOwner(string $i, string $t): bool { return true; }
+                protected function routedTenant(string $t): ?string { return $t; }
+                protected function timeLimitSeconds(): int { return 1; }
+                protected function extraFiles(TenantExportArchive $archive): void {
+                    $archive->csv("a.csv", [["key" => "n", "label" => "N"]], [["n" => 1]]);
+                    file_put_contents(' . var_export("$dir/before", true) . ', count(glob(sys_get_temp_dir() . "/ssp_export_*")));
+                    ' . $body . '
+                }
+            }
+            (new R(function (string $fn, array $args): array {
+                file_put_contents(' . var_export("$dir/calls", true) . ', json_encode([$fn, $args]) . "\n", FILE_APPEND);
+                return $fn === "framework_export_start" ? [["o_export_id" => 7]] : [];
+            }))->process();';
+        file_put_contents("$dir/run.php", $script);
+        try {
+            $proc = proc_open(
+                [PHP_BINARY, '-d', 'memory_limit=64M', '-d', "sys_temp_dir=$dir/tmp", '-d', 'display_errors=stderr', "$dir/run.php"],
+                [1 => ['pipe', 'w'], 2 => ['file', "$dir/err", 'w']],
+                $pipes,
+                $dir,
+            );
+            stream_get_contents($pipes[1]);
+            proc_close($proc);
+
+            self::assertStringContainsString($error, (string) file_get_contents("$dir/err"));
+            self::assertSame('2', file_get_contents("$dir/before"), 'files existed when the fatal struck');
+            $calls = explode("\n", trim((string) file_get_contents("$dir/calls")));
+            self::assertSame('["framework_export_finish",[7,"failed",0,0,0]]', end($calls));
+            self::assertCount(4, $calls);
+            self::assertSame([], glob("$dir/tmp/ssp_export_*"));
+        } finally {
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
     }
 
     public function test_numbers_of_any_precision_are_written_exactly(): void
