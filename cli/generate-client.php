@@ -698,6 +698,34 @@ function hasAnyPathParam(string $path): bool
  * @param string $serviceName   e.g. 'portal' (used to strip T3 tenant prefix)
  * @param bool   $isTenantScoped True when T3 non-admin (uses ${this.t} prefix)
  */
+function pathParamNames(string $path, string $serviceName, bool $isTenantScoped): array
+{
+    if ($isTenantScoped) {
+        $stripped = preg_replace('#^/' . preg_quote($serviceName, '#') . '/tenant/\{[^}]+\}#', '', $path) ?? $path;
+    } else {
+        $stripped = preg_replace('#/tenant/\{[^}]+\}#', '', $path) ?? $path;
+    }
+    if (!preg_match_all('/\{([^}]+)\}/', $stripped, $m)) {
+        return [];
+    }
+    if (count($m[1]) === 1) {
+        return ['id'];
+    }
+    $names = [];
+    foreach ($m[1] as $raw) {
+        $n = preg_replace('/[^A-Za-z0-9_]/', '_', $raw) ?? 'id';
+        if ($n === '' || ctype_digit($n[0]) || in_array($n, ['default', 'delete', 'class', 'function', 'new', 'var', 'in', 'of'], true)) {
+            $n = 'p_' . $n;
+        }
+        $base = $n;
+        for ($i = 2; in_array($n, $names, true); $i++) {
+            $n = $base . $i;
+        }
+        $names[] = $n;
+    }
+    return $names;
+}
+
 function templateNeedsIdParam(string $path, string $serviceName, bool $isTenantScoped): bool
 {
     if ($isTenantScoped) {
@@ -1877,7 +1905,7 @@ function buildGroupMethods(
         $requestTs = routeRequestTsType($route);
 
         // Build method signature and call
-        $methodTs = buildMethodTs($action, $method, $urlTemplate, $needsIdParam, $responseTs, $accessType, $timeoutMs, $requestTs);
+        $methodTs = buildMethodTs($action, $method, $urlTemplate, $needsIdParam, $responseTs, $accessType, $timeoutMs, $requestTs, pathParamNames($path, $serviceName, $routeIsTenantScoped));
         $lines[] = $methodTs;
     }
 
@@ -1899,6 +1927,14 @@ function buildGroupMethods(
  */
 function buildUrlTemplate(string $path, bool $isTenantScoped, string $serviceName): string
 {
+    // One TS parameter per path segment (see pathParamNames()).
+    $names = pathParamNames($path, $serviceName, $isTenantScoped);
+    $fill = static function (string $t) use ($names): string {
+        $i = 0;
+        return preg_replace_callback('/\{[^}]+\}/', static function () use (&$i, $names): string {
+            return '${' . ($names[$i++] ?? 'id') . '}';
+        }, $t) ?? $t;
+    };
     if ($isTenantScoped) {
         // Strip leading /{service}/tenant/{tenantId} — replaced by ${this.t}
         $stripped = preg_replace(
@@ -1912,7 +1948,7 @@ function buildUrlTemplate(string $path, bool $isTenantScoped, string $serviceNam
         }
 
         // Replace remaining {param} placeholders with ${id} (A5: always 'id')
-        $tpl = preg_replace('/\{[^}]+\}/', '${id}', $stripped ?? $path);
+        $tpl = $fill($stripped ?? $path);
 
         // Does the template still have interpolations?
         if (str_contains($tpl, '${')) {
@@ -1928,7 +1964,7 @@ function buildUrlTemplate(string $path, bool $isTenantScoped, string $serviceNam
         $stripped = $stripped ?? $path;
 
         // Replace remaining {param} placeholders with ${id} (A5: always 'id')
-        $tpl = preg_replace('/\{[^}]+\}/', '${id}', $stripped);
+        $tpl = $fill($stripped);
         if (str_contains($tpl, '${')) {
             return '`' . $tpl . '`';
         } else {
@@ -1986,7 +2022,9 @@ function buildMethodTs(
     ?string $accessType = null,
     ?int    $timeoutMs = null,
     ?string $requestTs = null,
+    array   $idParams = ['id'],
 ): string {
+    $idSig = implode(', ', array_map(static fn(string $n): string => $n . ': string | number', $idParams ?: ['id']));
     // Return-payload generic: typed DTO when declared, else ApiResponse (unknown).
     $ret = $responseTs ?? 'T.ApiResponse';
 
@@ -2022,8 +2060,16 @@ function buildMethodTs(
             // inserted when $optionsArg is actually non-empty — the common
             // (unset access) case stays byte-identical to before this feature.
             $getIdArgs = $optionsArg !== '' ? ", undefined{$optionsArg}" : '';
+            if (count($idParams) > 1) {
+                // Nested route (several path ids): these never had a single-id signature to keep,
+                // so they take the optional query params like every list/search GET does.
+                return <<<TS
+    {$action}: ({$idSig}, params?: HttpParams) =>
+      this.http.get<{$ret}>({$urlTemplate}, params{$optionsArg}),
+TS;
+            }
             return <<<TS
-    {$action}: (id: string | number) =>
+    {$action}: ({$idSig}) =>
       this.http.get<{$ret}>({$urlTemplate}{$getIdArgs}),
 TS;
         } else {
@@ -2046,7 +2092,7 @@ TS;
         if ($needsIdParam) {
             // Body verb with path id — e.g. inventory.update(id, data?) / routes.start(id, data?)
             return <<<TS
-    {$action}: (id: string | number, data?: {$dataTs}) =>
+    {$action}: ({$idSig}, data?: {$dataTs}) =>
       this.http.{$bodyVerb}<{$ret}>({$urlTemplate}, data{$optionsArg}),
 TS;
         } else {

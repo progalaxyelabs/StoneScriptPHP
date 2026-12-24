@@ -5,6 +5,18 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.5.1] - 2026-12-24
+
+PATCH. Fix.
+
+### Fixed
+- **`stone generate client`: nested routes get one parameter per path segment.** A route such as
+  `/shop/{storeId}/{orderId}/line/{lineId}` was emitted with `${id}` in every slot and a single `id` argument, so
+  the same value filled each segment. It now emits `(storeId, orderId, lineId)`. A route with a single placeholder is
+  unchanged (`id`); repeated names get a numeric suffix. A nested GET also takes an optional trailing `params?: HttpParams`
+  (query string), like list GETs do. After regenerating, update each call to a nested route: tsc flags every one.
+  `/a/{id}/x/{id}` now takes `(id, id2)`.
+
 ## [17.5.0] - 2026-12-24
 
 MINOR. Additive: nothing changes for a platform until it adds the route. New dependency:
