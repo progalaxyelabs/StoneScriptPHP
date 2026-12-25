@@ -16,6 +16,8 @@ class ExceptionHandler
 {
     private static ?ExceptionHandler $instance = null;
 
+    private bool $registered = false;
+
     private function __construct() {}
 
     public static function getInstance(): ExceptionHandler
@@ -27,10 +29,16 @@ class ExceptionHandler
     }
 
     /**
-     * Register global exception and error handlers
+     * Register global exception and error handlers. A second call does nothing: a shutdown function cannot be taken
+     * back, so registering twice would answer a fatal error with two bodies.
      */
     public function register(): void
     {
+        if ($this->registered) {
+            return;
+        }
+        $this->registered = true;
+
         // Argument values in stack traces can hold query parameters (customer data). Exceptions created from here
         // on carry no args, so no trace printed by PHP, a logger or a debugger can show them.
         @ini_set('zend.exception_ignore_args', '1');

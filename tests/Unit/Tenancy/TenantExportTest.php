@@ -262,6 +262,20 @@ final class TenantExportTest extends TestCase
             'mfa_codes', 'backup_code', 'backup_codes', 'backup_codes_hash', 'recovery_codes', 'code_hash',
             'hmac', 'hmac_key', 'request_hmac', 'secret', 'app_secret_value', 'client_secrets', 'razorpay_secret_live',
             'cookie', 'cookies', 'session_cookie', 'webhook_url', 'slack_webhook_url', 'webhook_urls', 'passkey',
+            'store_pin', 'shop_pin', 'branch_pin', 'office_pin', 'site_pin', 'company_pin', 'business_pin', 'home_pin', 'current_pin',
+            'main_store_pin', 'storePin', 'customer_pin', 'delivery_login_pin',
+            'pw', 'pw_hash', 'pwhash', 'user_pw', 'pw_salt', 'jwt', 'user_jwt', 'totp', 'user_totp', 'totp_seed', 'wallet_seed',
+            'security_answer', 'security_answer_1', 'ssh_key', 'sshkey', 'session_key', 'auth_key', 'authKey', 'magic_link',
+            'reset_link', 'login_link', 'magiclink', 'upipin', 'upi_pin', 'customer_upipin', 'loginpin', 'loginpin_hash',
+            'Login PIN', 'login-pin', 'Store PIN', 'user password', 'API Key', 'reset - code',
+            '2FA Code', '2FA-Code', '2faCode', 'oauth_key', 'password_reset_link', 'login_link_url',
+            'pin', 'PIN', 'pins', 'login_pins', 'staff_pins', 'store_pins', 'mpins', 'pin_hashes', 'pwds', 'pass_hashes', 'passcodes',
+            'key_hash', 'key_hashes', 'token_hashes', 'code_hashes', 'salts', 'jwts', 'totps', 'totp_secret', 'login_pin_codes',
+            'access_key', 'signing_keys', 'encryption_key', 'license_key', 'licence_key', 'license_keys', 'licenseKey',
+            'credentials', 'tokens', 'passwords', 'auth_code', 'authorization_code', 'magic_code', 'code_verifier',
+            'pass_code', 'Pass Code', 'pass_phrase', 'pass_key', 'pass_word', 'backup_codes_json', 'backup_code_1', 'backupCodes',
+            'decryption_key', 'master_key', 'access_code', 'pin_hashed', 'pin_sha256', 'pin_digest', 'user__pin',
+            'from_store_pin', 'registered_office_pin',
         ] as $name) {
             yield $name => [$name];
         }
@@ -277,8 +291,14 @@ final class TenantExportTest extends TestCase
     public static function dataColumns(): iterable
     {
         foreach ([
-            'pin', 'from_pin', 'to_pin', 'delivery_pin', 'pin_code', 'pincode', 'PIN',
-            'customer_delivery_pin', 'branch_pin', 'consignee_pin', 'deliveryPin', 'customer_pin_code', 'shipping', 'pinned',
+            'from_pin', 'to_pin', 'delivery_pin', 'delivery_pins', 'pin_code', 'pin_codes', 'pincode', 'store_address_pins',
+            'license_number', 'driving_licence_no', 'image_hashes', 'author_code', 'pins_count',
+            'compass_code', 'bypass_key_number', 'delivery__pin',
+            'store_address_pin', 'branch_address_pin', 'current_address_pin', 'delivery_store_pin', 'billing_head_office_pin',
+            'homeAddressPin', 'store_pincode', 'store_pin_code', 'fromPin', 'frompin', 'Delivery PIN', 'warehouse_pin',
+            'seed_variety', 'pwa_enabled', 'author_key', 'link', 'linked_at', 'security_deposit', 'upi_id',
+            'preset_link', 'login_linked_at', 'session_keywords', 'session_keynote',
+            'customer_delivery_pin', 'consignee_pin', 'deliveryPin', 'customer_pin_code', 'shipping', 'pinned',
             'state_code', 'hsn_code', 'reason_code', 'codes', 'verification_status', 'verified_at', 'otp_verified',
             'pass_percent', 'passed', 'passport_number', 'compass', 'secretary_name', 'cookie_consent', 'website_url',
             'webhook_status', 'item_key', 'content_hash', 'session_id',
@@ -346,6 +366,101 @@ final class TenantExportTest extends TestCase
 
         self::assertSame(['class_sessions'], array_column($tables, 'table'));
         self::assertSame(['id', 'topic'], array_column($tables[0]['columns'], 'key'));
+    }
+
+    public function test_tables_named_after_credentials_are_left_out_whole(): void
+    {
+        $out = array_fill_keys([
+            'refresh_tokens', 'personal_access_tokens', 'verification_tokens', 'email_verification_tokens', 'password_reset_tokens',
+            'refreshTokens', 'user_credentials', 'credential', 'app_secrets', 'secretArchive', 'tokens', 'queue_tokens', 'DeviceToken',
+            'user_api_keys', 'userApiKeys', 'mfa_backup_codes', 'otp_codes', 'otps', 'login_otp_requests', 'verification_codes',
+        ], ['id', 'key', 'code']);
+        $kept = array_fill_keys(
+            ['secretaries', 'items', 'hsn_codes', 'discount_codes', 'api_key_usage', 'laptops', 'options_list'],
+            ['id', 'key', 'code'],
+        );
+        $reader = self::readerOf($out + $kept);
+
+        self::assertSame(array_keys($kept), array_column($reader->tables(), 'table'));
+        self::assertSame(array_keys($out), $reader->leftOut()['tables']);
+
+        // a platform's own data comes back, a token store never does
+        $back = array_column($reader->tables([], [], array_keys($out)), 'table');
+        self::assertSame(
+            [
+                'user_credentials', 'credential', 'app_secrets', 'secretArchive', 'tokens', 'queue_tokens', 'DeviceToken',
+                'user_api_keys', 'userApiKeys', 'mfa_backup_codes', 'otp_codes', 'otps', 'login_otp_requests', 'verification_codes',
+                ...array_keys($kept),
+            ],
+            $back,
+        );
+    }
+
+    public function test_included_columns_bring_back_only_what_the_name_rule_dropped(): void
+    {
+        $reader = self::readerOf([
+            'orders' => ['id', 'customer_pin', 'login_pin', 'branch_pin'],
+            'buyers' => ['id', 'customer_pin'],
+            'refresh_tokens' => ['id', 'token'],
+            'user_sessions' => ['id', 'session_token'],
+            'class_sessions' => ['id', 'join_token'],
+            'settings' => ['key', 'value', 'smtp_password'],
+            'credentials' => ['name', 'secret_value'],
+        ]);
+        $tables = $reader->tables([], ['orders.branch_pin'], ['class_sessions', 'settings', 'refresh_tokens', 'credentials'], [
+            'credentials.secret_value',
+            'orders.customer_pin', 'orders.branch_pin', 'orders.id', 'orders.nope', 'refresh_tokens.token',
+            'user_sessions.session_token', 'class_sessions.join_token', 'settings.smtp_password',
+        ]);
+
+        self::assertSame([
+            'orders' => ['id', 'customer_pin'],
+            'buyers' => ['id'],
+            'class_sessions' => ['id', 'join_token'],
+            'settings' => ['key', 'value'],
+            'credentials' => ['name'],
+        ], array_map(static fn (array $c): array => array_column($c, 'key'), array_column($tables, 'columns', 'table')));
+        self::assertSame(['orders.customer_pin', 'class_sessions.join_token'], $reader->broughtBack());
+        self::assertSame(
+            ['orders.login_pin', 'orders.branch_pin', 'buyers.customer_pin', 'settings.smtp_password', 'credentials.secret_value'],
+            $reader->leftOut()['columns'],
+        );
+        self::assertSame(['refresh_tokens', 'user_sessions'], $reader->leftOut()['tables']);
+    }
+
+    public function test_the_included_columns_hook_reaches_the_file_and_the_preview(): void
+    {
+        $this->signIn();
+        $route = new class ($this->database()) extends TenantExportRoute {
+            protected function isOwner(string $identityId, string $tenantId): bool
+            {
+                return true;
+            }
+
+            protected function routedTenant(string $tenantId): ?string
+            {
+                return $tenantId;
+            }
+
+            protected function includedColumns(): array
+            {
+                return ['items.api_key', 'items.item_name', 'framework_audit_records.id'];
+            }
+
+            protected function audit(int $exportId): void
+            {
+            }
+        };
+        self::assertSame(['items.item_name', 'framework_audit_records.id'], $route->preview()['unmatched']);
+
+        $response = $route->process();
+        self::assertInstanceOf(FileDownloadResponse::class, $response);
+        $files = self::unzip($response->path);
+        unlink($response->path);
+        $lines = explode("\r\n", $files['all-data/items.csv']);
+        self::assertSame("\xEF\xBB\xBFID,Item name,Balance,Footprint,Api key", $lines[0]);
+        self::assertStringEndsWith(',f,k', $lines[1]);
+        self::assertSame(['items.password_hash'], json_decode($files['manifest.json'], true)['left_out']['columns']);
     }
 
     public function test_preview_reads_no_row_and_reports_hook_names_without_effect(): void

@@ -5,6 +5,34 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.5.4] - 2026-12-25
+
+PATCH. Follow-ups to the data download filter. Run `php stone tenant-export:preview` again and review the list.
+
+Rolling back below 17.5.2 after deploying its SQL breaks downloads: the older code calls `framework_export_start` with
+two parameters, the deployed function takes three. Put the older SQL back too.
+
+### Added
+- `TenantExportRoute::includedColumns()` brings back a column that only looks like a secret, such as a `customer_pin`
+  holding a postal code. It has no effect on tables that are left out or on key/value settings tables.
+
+### Changed
+- **A column called just `pin` is now left out**, because it can hold a login PIN. If yours is a postal code, name it in
+  `includedColumns()`.
+- Now left out: `current_pin`, and `store_pin`, `shop_pin`, `branch_pin`, `office_pin`, `site_pin`, `company_pin`,
+  `business_pin` and `home_pin` unless the name also has `address`, `postal`, `delivery`, `shipping`, `billing` or
+  `pincode` (`store_address_pin`).
+- More secrets are recognised: `pw`, `*_jwt`, `*_totp`, `*_seed`, `security_answer`, SSH, session and auth keys, magic, reset
+  and login links, license, master and decryption keys, access and authorization codes (`payments.auth_code`
+  too), plurals (`login_pins`, `code_hashes`), `upipin`, `loginpin`, and names written with spaces or hyphens (`Login PIN`).
+- Tables with `credential`, `secret` or `token` in the name, and API key, OTP, MFA, backup, recovery, verification, login
+  and reset code tables (`user_api_keys`, `otp_codes`) are left out whole. `includedTables()` brings back one that is
+  the tenant's data (`queue_tokens`), but never refresh, personal access, password reset or verification tokens.
+
+### Fixed
+- `ExceptionHandler::register()` does nothing the second time. Registering twice answered a fatal error with two JSON
+  bodies.
+
 ## [17.5.3] - 2026-12-24
 
 PATCH. Client generator only.
