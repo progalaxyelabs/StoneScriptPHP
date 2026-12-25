@@ -21,6 +21,9 @@ use Google\Client as GoogleClient;
  */
 class GoogleOAuthInitiateRoute implements IRouteHandler
 {
+    /** `signup` from the Register screen, `signin` from the Login screen. */
+    public string $intent = '';
+
     public function __construct(
         private readonly string $clientId,
         private readonly string $clientSecret,
@@ -33,10 +36,9 @@ class GoogleOAuthInitiateRoute implements IRouteHandler
 
     public function validation_rules(): array
     {
-        // Client sends platform_code/mode/intent query params as hints for its
-        // own bookkeeping — nothing here needs to read or validate them; a
-        // single-platform builtin app has exactly one Google client anyway.
-        return [];
+        // `intent` decides what the callback may do (see OAuthIntent). platform_code/mode are the client's own
+        // bookkeeping: a single-platform builtin app has exactly one Google client.
+        return ['intent' => 'optional|string'];
     }
 
     public function process(): ApiResponse
@@ -57,7 +59,7 @@ class GoogleOAuthInitiateRoute implements IRouteHandler
                 403
             );
         }
-        $claims = ['purpose' => 'oauth_state', 'provider' => 'google'];
+        $claims = ['purpose' => 'oauth_state', 'provider' => 'google', 'intent' => OAuthIntent::from($this->intent)];
         if ($opener !== null) {
             $claims['opener_origin'] = $opener;
         }

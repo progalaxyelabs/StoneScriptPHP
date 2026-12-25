@@ -3,6 +3,9 @@
 namespace StoneScriptPHP\Auth\BuiltinOAuth;
 
 /**
+ * @deprecated since 17.6.0, removed in the next major: implement GoogleOAuthAccountResolver. A single resolve() cannot
+ * tell Login from Register, so an upsert here creates an account on Login.
+ *
  * App-supplied hook that turns a verified Google identity into the local
  * account record (DB-specific upsert logic — which table, which columns,
  * multi-tenant or not — stays out of the framework). Implement this once per

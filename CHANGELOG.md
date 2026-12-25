@@ -5,6 +5,26 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.6.0] - 2026-12-25
+
+MINOR. Builtin Google sign-in keeps Login and Register apart. Needs `@progalaxyelabs/stonescriptphp-client-core` 4.7.0
+or newer in the app, which sends the `intent`; without it every sign-in counts as a login.
+
+### Added
+- `GoogleOAuthAccountResolver` with `find()` (Login, never creates) and `create()` (Register, never signs in to an
+  existing account). Login without an account answers `no_account_here`, Register with one `account_exists_here`: an
+  `oauth_error` message with that `error`, a plain question as `message`, no token and nothing created.
+- `no_account_here` carries `verified_profile` (e-mail and name) so the Register screen can be filled in.
+- `AccountQuestion::resolve()` and `GoogleOAuthCallbackRoute::withIntent()` for apps with their own callback.
+
+### Changed
+- `GET /oauth/google` reads `intent` (`signin` or `signup`) and signs it into the state; the callback obeys it. Before,
+  it was ignored. Anything but `signup` is a login.
+
+### Deprecated
+- `GoogleOAuthUserResolver`: its single `resolve()` cannot tell the two screens apart, so an upsert there creates an
+  account on Login. It still works as before and raises a notice. Removed in the next major.
+
 ## [17.5.4] - 2026-12-25
 
 PATCH. Follow-ups to the data download filter. Run `php stone tenant-export:preview` again and review the list.
