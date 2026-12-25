@@ -26,7 +26,7 @@ use StoneScriptPHP\Auth\RefreshTokens\RefreshTokenIssuer;
  *       'client_id'     => $env->GOOGLE_CLIENT_ID,
  *       'client_secret' => $env->GOOGLE_CLIENT_SECRET,
  *       'redirect_uri'  => $env->GOOGLE_REDIRECT_URI,
- *       'user_resolver' => new MyGoogleOAuthUserResolver(), // app-specific upsert
+ *       'user_resolver' => new MyAccountResolver(), // GoogleOAuthAccountResolver: find() = Login, create() = Register
  *   ]);
  *
  * Note: `prefix` intentionally defaults to '' (routes at the domain root,
@@ -62,9 +62,16 @@ class GoogleOAuthRoutes
             );
         }
 
-        if (!($userResolver instanceof GoogleOAuthUserResolver)) {
+        if ($userResolver instanceof GoogleOAuthUserResolver) {
+            \StoneScriptPHP\Support\DeprecationNotice::emit(
+                'oauth:resolver-without-intent',
+                'StoneScriptPHP: the OAuth user_resolver implements GoogleOAuthUserResolver, which cannot tell Login from '
+                . 'Register: a login may create an account nobody asked for. This is DEPRECATED: implement '
+                . 'GoogleOAuthAccountResolver (find() and create()). The old interface is removed in the next major version.'
+            );
+        } elseif (!($userResolver instanceof GoogleOAuthAccountResolver)) {
             throw new \InvalidArgumentException(
-                'GoogleOAuthRoutes::register requires a user_resolver implementing GoogleOAuthUserResolver'
+                'GoogleOAuthRoutes::register requires a user_resolver implementing GoogleOAuthAccountResolver'
             );
         }
 

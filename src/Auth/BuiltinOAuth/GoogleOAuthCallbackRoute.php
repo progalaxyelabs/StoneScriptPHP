@@ -18,7 +18,7 @@ use Google\Client as GoogleClient;
  * auth code for tokens, verifies the ID token (same JWKS/aud/iss/exp checks
  * as the framework's ID-token-verify template — see
  * src/Templates/Auth/google/GoogleOauthRoute.php.template), resolves the
- * local user via the app-supplied GoogleOAuthUserResolver, mints this
+ * local user via the app-supplied GoogleOAuthAccountResolver, mints this
  * platform's own JWT, and renders an HTML page whose entire body is a
  * `window.opener.postMessage(...)` — the exact contract
  * ngx-stonescriptphp-client's StoneScriptPHPAuth.loginWithProvider() already
@@ -36,12 +36,15 @@ class GoogleOAuthCallbackRoute implements IRouteHandler
     /** Origin the OAuth state was bound to at initiate time (from the verified state token). */
     private ?string $openerOrigin = null;
 
+    /** The screen the person started from (from the verified state token). */
+    private string $intent = OAuthIntent::SIGNIN;
+
     public function __construct(
         private readonly string $clientId,
         private readonly string $clientSecret,
         private readonly string $redirectUri,
         private readonly JwtHandlerInterface $jwtHandler,
-        private readonly GoogleOAuthUserResolver $userResolver,
+        private readonly GoogleOAuthUserResolver|GoogleOAuthAccountResolver $userResolver,
         private readonly ?RefreshTokenIssuer $issuer = null,
         /** @var array<int, string>|null allowed opener origins; null = Env ALLOWED_ORIGINS */
         private readonly ?array $allowedOrigins = null,
@@ -75,6 +78,7 @@ class GoogleOAuthCallbackRoute implements IRouteHandler
         }
 
         $this->openerOrigin = is_string($statePayload['opener_origin'] ?? null) ? (string) $statePayload['opener_origin'] : null;
+        $this->intent = OAuthIntent::from($statePayload['intent'] ?? null);
 
         // The state was bound to an opener that is no longer (or was never) allowed: do not exchange the code or
         // mint anything - there is nowhere safe to deliver the result. Show the configuration problem instead.
@@ -125,6 +129,14 @@ class GoogleOAuthCallbackRoute implements IRouteHandler
         return $this->resolveAndMintTokens($profile);
     }
 
+    /** For an app that verified the profile itself (another provider) and calls resolveAndMintTokens(). */
+    public function withIntent(string $intent): static
+    {
+        $this->intent = OAuthIntent::from($intent);
+
+        return $this;
+    }
+
     /**
      * Resolver call -> LoginUser (the R1 chokepoint) -> token minting ->
      * postMessage bridge. Extracted from process() so it is independently
@@ -138,13 +150,21 @@ class GoogleOAuthCallbackRoute implements IRouteHandler
      * bridged as `oauth_error` — NO token is ever minted from a
      * partially-built or contract-violating login user.
      *
+     * With a GoogleOAuthAccountResolver the intent decides: Login never creates an account and Register never signs in
+     * to an existing one. A mismatch is bridged as `oauth_error` with `error` = no_account_here | account_exists_here.
+     *
      * @param array{sub?:string,email:?string,email_verified:bool,name:?string,picture:?string} $profile
      */
     public function resolveAndMintTokens(array $profile): HtmlResponse
     {
         try {
-            $resolved = $this->userResolver->resolve($profile);
+            $resolved = $this->userResolver instanceof GoogleOAuthAccountResolver
+                ? AccountQuestion::resolve($this->userResolver, $this->intent, $profile)
+                : $this->userResolver->resolve($profile);
             $loginUser = LoginUser::fromResolverArray($resolved, $profile);
+        } catch (AccountQuestion $q) {
+            log_info('GoogleOAuthCallbackRoute: ' . $this->intent . ' refused: ' . $q->error);
+            return $this->bridge('oauth_error', $q->getMessage(), $q->payload($profile));
         } catch (\Exception $e) {
             log_error('GoogleOAuthCallbackRoute: user resolver failed: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
             return $this->bridge('oauth_error', 'Could not create or update your account.');
