@@ -73,8 +73,9 @@ foreach (['tables', 'columns'] as $kind) {
     }
 }
 echo "\nOnly names are checked. Read every exported column: a secret under another name, or inside a JSON column, needs\n"
-    . "excludedColumns(); a table that is not the tenant's data needs excludedTables(). A session or settings table that is\n"
-    . "the tenant's data goes into includedTables().\n";
+    . "excludedColumns(); a table that is not the tenant's data needs excludedTables(). A session, token or settings\n"
+    . "table that is the tenant's data goes into includedTables() (every value of a key/value table is then exported), a\n"
+    . "column that only looks like a secret into includedColumns().\n";
 
 if ($preview['unmatched'] !== []) {
     fwrite(STDERR, "\nError: these names in the route's hooks have no effect here: " . implode(', ', $preview['unmatched']) . "\n");

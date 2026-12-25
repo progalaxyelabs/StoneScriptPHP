@@ -220,10 +220,11 @@ final class NoPgDetailLeakTest extends TestCase
 
     public function testFrameworkHandlerDisablesExceptionArgs(): void
     {
-        \StoneScriptPHP\ExceptionHandler::getInstance()->register();
-        $this->assertSame('1', ini_get('zend.exception_ignore_args'));
-        restore_exception_handler();
-        restore_error_handler();
+        // In a child: register() works once per process, and the other tests need PHPUnit's own handlers.
+        $code = 'require ' . var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true) . ';'
+            . '\StoneScriptPHP\ExceptionHandler::getInstance()->register(); echo "[", ini_get("zend.exception_ignore_args"), "]";';
+        [$out] = $this->runChild(['-d', 'zend.exception_ignore_args=0', '-r', $code]);
+        $this->assertStringEndsWith('[1]', $out);
     }
 
     public function testCliGuardNeutralisesPgWarningsAndUncaughtPdo(): void
@@ -287,7 +288,8 @@ final class NoPgDetailLeakTest extends TestCase
 
     public function testRawCauseNotOnTheTransportExceptionObject(): void
     {
-        $pdo = new \PDOException('SQLSTATE[23505]: x ERROR:  duplicate key value violates unique constraint "users_email_key"' . "\nDETAIL:  Key (email)=(jane.sentinel@example.test) already exists.");
+        ini_set('zend.exception_ignore_args', '1'); // as ExceptionHandler::register() leaves it in an app
+        $pdo = new \PDOException('SQLSTATE[23505]: x ERROR: duplicate key value violates unique constraint "users_email_key"' . "\nDETAIL:  Key (email)=(jane.sentinel@example.test) already exists.");
         $e = DbTransportException::fromDriverFailure('Direct database function call failed', $pdo, false);
         $this->assertNotNull($e->getRawCauseForDebug());
         $this->assertNoSentinel(var_export($e, true), 'var_export');

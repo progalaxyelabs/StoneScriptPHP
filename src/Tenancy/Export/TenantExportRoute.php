@@ -138,8 +138,14 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
     }
 
     /**
-     * @return list<string> tables left out because they look like a session store or key/value settings, but are the
-     *                      tenant's data (class_sessions, say). Their secret columns stay out.
+     * Tables left out because they look like a session store, a credential store or key/value settings, but are the
+     * tenant's data (`class_sessions`, or the `queue_tokens` of a waiting room). Their secret columns stay out. The
+     * framework's own tables, migration ledgers, `request_logs`, `api_keys`, `oauth_providers` and its token stores
+     * cannot be included.
+     *
+     * Careful: including a key/value table exports every value in it, secrets included.
+     *
+     * @return list<string>
      */
     protected function includedTables(): array
     {
@@ -173,6 +179,18 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
 
     /** @return list<string> "table.column" entries to leave out, besides the columns that are secrets by name */
     protected function excludedColumns(): array
+    {
+        return [];
+    }
+
+    /**
+     * "table.column" entries left out because the name looks like a secret, but that are plain data: a `customer_pin`
+     * that is a postal code, say. No effect on a table that is left out, on a key/value settings table, or on a column
+     * that excludedColumns() names too.
+     *
+     * @return list<string>
+     */
+    protected function includedColumns(): array
     {
         return [];
     }
@@ -220,6 +238,7 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
                 static fn (string $c): bool => !in_array(strstr($c, '.', true), $out['tables'], true),
             ),
             ...array_diff($this->includedTables(), array_column($tables, 'table')),
+            ...array_diff($this->includedColumns(), $this->reader()->broughtBack()),
         ];
         return ['tables' => $tables, 'left_out' => $out, 'unmatched' => $unmatched];
     }
@@ -227,7 +246,12 @@ class TenantExportRoute implements IRouteHandler, IStreamingRouteHandler
     /** @return list<array{table:string,columns:list<array{key:string,label:string,type:string}>}> */
     private function exportedTables(): array
     {
-        return $this->reader()->tables($this->excludedTables(), $this->excludedColumns(), $this->includedTables());
+        return $this->reader()->tables(
+            $this->excludedTables(),
+            $this->excludedColumns(),
+            $this->includedTables(),
+            $this->includedColumns(),
+        );
     }
 
     private function addTables(TenantExportArchive $archive): void
