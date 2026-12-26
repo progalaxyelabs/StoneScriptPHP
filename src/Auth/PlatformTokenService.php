@@ -31,9 +31,10 @@ class PlatformTokenService
 
     public static function fromEnv(): self
     {
+        // The app's own Env class may declare these (with a default); otherwise only secret() finds them.
         $env = \StoneScriptPHP\Env::get_instance();
-        $url = $env->PLATFORM_REDIS_URL ?? $env->REDIS_URL ?? 'redis://localhost:6379';
-        return new self($url);
+        $read = fn(string $name): ?string => ($env->$name ?? null) ?: \StoneScriptPHP\Env::secret($name);
+        return new self($read('PLATFORM_REDIS_URL') ?: $read('REDIS_URL') ?: 'redis://localhost:6379');
     }
 
     /**
@@ -74,11 +75,12 @@ class PlatformTokenService
             $parsed = parse_url($this->redisUrl);
             $host   = $parsed['host'] ?? '127.0.0.1';
             $port   = $parsed['port'] ?? 6379;
+            $user   = isset($parsed['user']) ? urldecode($parsed['user']) : null;
             $pass   = isset($parsed['pass']) ? urldecode($parsed['pass']) : null;
 
             $r = new \Redis();
             $r->connect($host, (int) $port, 2.0);
-            if ($pass) $r->auth($pass);
+            \StoneScriptPHP\Support\RedisLogin::apply($r, $user, $pass);
             $this->redis = $r;
         }
         return $this->redis;

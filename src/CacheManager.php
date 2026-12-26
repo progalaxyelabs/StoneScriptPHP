@@ -44,7 +44,8 @@ class CacheManager
         int $database = 0,
         string $prefix = 'stonescript:',
         int $defaultTtl = 3600,
-        bool $enabled = true
+        bool $enabled = true,
+        string $username = ''
     ): Cache {
         $cache = new Cache(
             host: $host,
@@ -53,7 +54,8 @@ class CacheManager
             database: $database,
             prefix: $prefix,
             defaultTtl: $defaultTtl,
-            enabled: $enabled
+            enabled: $enabled,
+            username: $username
         );
 
         self::setInstance($cache);
