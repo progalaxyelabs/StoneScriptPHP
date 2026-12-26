@@ -101,6 +101,9 @@ class RefreshTokenMiddleware implements MiddlewareInterface
             return $this->deny(503, 'Token verification is temporarily unavailable. Try again shortly.', 'token_verifier_unavailable');
         }
         if ($claims === null) {
+            if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_PLATFORM) {
+                return $this->deny(401, 'Unauthorized: token was issued for another platform', 'invalid_grant');
+            }
             return $this->deny(401, 'Unauthorized: Invalid or expired refresh token', 'invalid_grant');
         }
 

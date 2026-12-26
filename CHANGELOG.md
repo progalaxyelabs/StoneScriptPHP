@@ -5,6 +5,32 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.7.0] - 2026-12-26
+
+MINOR, security, **BREAKING**: third-party JWKS issuers whose tokens carry no `platform_code` claim are now refused
+(401); list the codes you accept per issuer (see Upgrade). A token minted for another platform is now refused (401) on
+EVERY route, not only on routes that carry their own platform gate. Central auth signs for all platforms with one key, and `TrustedIssuerVerifier` checked
+signature, `iss` and `exp` only, so an other-platform token authenticated against another platform's API. (The
+tenant claims were stripped, but the identity was accepted.)
+
+- `TrustedIssuerVerifier` now requires the token's `platform_code` claim to be one of the platform codes the API
+  accepts: the issuer entry's `platform_codes` list, default this API's `PLATFORM_CODE`.
+  - issuer `kind: jwks` (tokens this API did not sign): claim missing, empty or not allowed => rejected. An API with
+    no platform code accepts nothing from such an issuer.
+  - issuer `kind: local` (this API's own key): a missing claim is still accepted; a claim naming another platform is
+    rejected, also when the API has no platform code configured (no fail-open).
+- `AccessTokenMiddleware` and `RefreshTokenMiddleware` answer 401 `Unauthorized: token was issued for another platform` (`TrustedIssuerVerifier::lastRejection()`).
+- `ValidateJwtMiddleware` and `Routing\Middleware\JwtAuthMiddleware` now answer 401 for a token naming another platform
+  (`TenantClaimPolicy::namesAnotherPlatform()`); they used to strip the tenant claims and still authenticate it.
+- No setting admits a claim-less token from a JWKS issuer, and the generic middlewares refuse any named platform when
+  the API has no platform code configured (they used to admit it).
+- `JwtAuthMiddleware`/`ValidateJwtMiddleware` admit the codes any `TrustedIssuerVerifier` in the process was given
+  (`platform_codes`) plus this API's own code, so a listed code is not refused before the typed middleware runs.
+- `'typed_auth' => ['platform_codes' => [...]]` (Application::run) and the `platform_codes` option of
+  `AuthMiddlewareRegistrar::forMode()` pass the allow-list to the central-auth issuer entry.
+- **Upgrade:** an app that deliberately takes tokens of several platform codes (for example workspace codes minted by
+  its own sign-in surfaces) must list them: `'platform_codes' => ['app', 'app-crm']` on the issuer entry in `typed-auth.php`.
+
 ## [17.6.1] - 2026-12-26
 
 PATCH, security. `Router::dispatch()` now puts the route's declared `group` and `action` into `$request['route']`.

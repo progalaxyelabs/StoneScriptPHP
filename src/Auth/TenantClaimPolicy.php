@@ -65,6 +65,9 @@ final class TenantClaimPolicy
 
     private static ?string $platformCode = null;
 
+    /** @var list<string> platform codes that wired verifiers accept besides this server's own code */
+    private static array $acceptedCodes = [];
+
     /** @var (\Closure(string, string): void)|null */
     private static ?\Closure $logSink = null;
 
@@ -76,6 +79,29 @@ final class TenantClaimPolicy
     public static function configure(?string $platformCode): void
     {
         self::$platformCode = $platformCode === null ? null : self::normalizePlatformCode($platformCode);
+    }
+
+    /**
+     * Record platform codes a wired verifier accepts besides this server's own code (a TrustedIssuerVerifier
+     * issuer entry's `platform_codes`). {@see self::namesAnotherPlatform()} admits them, so a generic middleware
+     * running in front of that verifier never refuses a code the verifier was told to accept.
+     *
+     * @param list<string> $codes
+     */
+    public static function acceptPlatformCodes(array $codes): void
+    {
+        foreach ($codes as $code) {
+            $code = self::normalizePlatformCode($code);
+            if ($code !== '' && !in_array($code, self::$acceptedCodes, true)) {
+                self::$acceptedCodes[] = $code;
+            }
+        }
+    }
+
+    /** @internal Tests only: forget the codes recorded by {@see self::acceptPlatformCodes()}. */
+    public static function resetAcceptedPlatformCodes(): void
+    {
+        self::$acceptedCodes = [];
     }
 
     /** True when the claim name can select a tenant (every `tenant_*` claim and the short aliases). */
@@ -145,6 +171,33 @@ final class TenantClaimPolicy
             return $claims;
         }
         return self::strip($claims, self::REASON_PLATFORM_MISMATCH);
+    }
+
+    /**
+     * True when the token NAMES another platform than this server's configured one (configured code set, claim
+     * present, not equal; a non-string claim never matches). Middlewares refuse such a token with 401.
+     *
+     * @param array<string, mixed> $claims verified claims
+     */
+    public static function namesAnotherPlatform(array $claims): bool
+    {
+        $claimed = $claims['platform_code'] ?? null;
+        if ($claimed === null || $claimed === '') {
+            return false;
+        }
+        if (!is_string($claimed)) {
+            return true;
+        }
+        $own = self::platformCode();
+        if ($own !== '' && hash_equals($own, $claimed)) {
+            return false;
+        }
+        foreach (self::$acceptedCodes as $code) {
+            if (hash_equals($code, $claimed)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

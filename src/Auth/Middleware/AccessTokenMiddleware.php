@@ -90,6 +90,9 @@ class AccessTokenMiddleware implements MiddlewareInterface
         $token = $this->extractToken($authHeader);
         $claims = $this->verifier->verify($token);
         if ($claims === null) {
+            if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_PLATFORM) {
+                return $this->deny(401, 'Unauthorized: token was issued for another platform');
+            }
             return $this->deny(401, 'Unauthorized: Invalid or expired token');
         }
         // A token minted for another platform carries no tenant here (any verifier).

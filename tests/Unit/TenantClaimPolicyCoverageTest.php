@@ -170,13 +170,19 @@ class TenantClaimPolicyCoverageTest extends TestCase
         }
     }
 
-    public function test_tenant_resolver_finds_no_tenant_from_an_alias_only_token_of_another_platform(): void
+    public function test_token_of_another_platform_is_refused_with_401_and_resolves_no_tenant(): void
     {
         $handler = $this->staticHandler(['identity_id' => 'id-1', 'platform_code' => 'other-platform']
             + array_diff_key(self::ALL_TENANT_CLAIMS, ['tenant_id' => 1]));
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
-        (new JwtAuthMiddleware($handler))->handle(['route' => ['is_public' => false]], fn ($r) => null);
-        $this->assertNotNull(AuthContext::getUser());
+        $reached = false;
+        $res = (new JwtAuthMiddleware($handler))->handle(['route' => ['is_public' => false]], function ($r) use (&$reached) {
+            $reached = true;
+            return null;
+        });
+        $this->assertFalse($reached);
+        $this->assertSame(401, $res->httpStatusCode);
+        $this->assertNull(AuthContext::getUser());
         $this->assertNull((new TenantResolver(['jwt']))->resolve([]));
 
         // control: the same aliases on this platform's token do resolve
@@ -359,12 +365,12 @@ class TenantClaimPolicyCoverageTest extends TestCase
                 $received = $r;
                 return null;
             });
-            $this->assertIsArray($received, $pc);
             if ($keeps) {
+                $this->assertIsArray($received, $pc);
                 $this->assertSame('t-1', $received['refresh_claims']['tenant_id'], $pc);
             } else {
-                $this->assertNoTenantClaim($received['refresh_claims'], $pc);
-                $this->assertNoTenantClaim($received['jwt_claims'], $pc);
+                // a refresh token of another platform never reaches the handler
+                $this->assertNull($received, $pc);
             }
         }
     }
@@ -381,12 +387,11 @@ class TenantClaimPolicyCoverageTest extends TestCase
                     $received = $r;
                     return null;
                 });
-            $this->assertIsArray($received, $pc);
             if ($keeps) {
+                $this->assertIsArray($received, $pc);
                 $this->assertSame('victim-tenant', $received['jwt_claims']['tenant_id']);
             } else {
-                $this->assertNoTenantClaim($received['jwt_claims'], $pc);
-                $this->assertSame('id-1', $received['jwt_claims']['identity_id']);
+                $this->assertNull($received, $pc . ': refused with 401, never reaches the handler');
             }
         }
     }

@@ -212,6 +212,12 @@ class Application
                     'auth_issuer'      => $authConfig['server']['issuer'] ?? null,
                     'jwks_path'        => $authConfig['server']['paths']['jwks'] ?? '/api/auth/jwks',
                 ];
+                // `'typed_auth' => ['platform_codes' => ['app', 'app-crm']]` lists the platform codes accepted
+                // from central auth. The list REPLACES this API's own PLATFORM_CODE for that issuer: include the
+                // own code in it if tokens carrying it must keep working.
+                if (is_array($config['typed_auth']) && !empty($config['typed_auth']['platform_codes'])) {
+                    $typedOptions['platform_codes'] = $config['typed_auth']['platform_codes'];
+                }
                 if (isset($exchange)) {
                     $typedOptions['auth_service_url'] = $exchange->authServiceUrl;
                     $typedOptions['auth_issuer']      = $exchange->authIssuer;
@@ -228,7 +234,7 @@ class Application
                     \StoneScriptPHP\Auth\Middleware\AuthMiddlewareRegistrar::forMode($authMode, $env, $typedOptions),
                     $customMiddleware
                 );
-            } catch (\RuntimeException $e) {
+            } catch (\RuntimeException | \InvalidArgumentException $e) {
                 $bootConfigError($e->getMessage());
                 return;
             }
