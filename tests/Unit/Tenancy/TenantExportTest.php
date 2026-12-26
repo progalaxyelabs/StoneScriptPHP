@@ -302,6 +302,7 @@ final class TenantExportTest extends TestCase
             'state_code', 'hsn_code', 'reason_code', 'codes', 'verification_status', 'verified_at', 'otp_verified',
             'pass_percent', 'passed', 'passport_number', 'compass', 'secretary_name', 'cookie_consent', 'website_url',
             'webhook_status', 'item_key', 'content_hash', 'session_id',
+            'hashtags', 'passbook', 'device_id',
         ] as $name) {
             yield $name => [$name];
         }
@@ -374,10 +375,18 @@ final class TenantExportTest extends TestCase
             'refresh_tokens', 'personal_access_tokens', 'verification_tokens', 'email_verification_tokens', 'password_reset_tokens',
             'refreshTokens', 'user_credentials', 'credential', 'app_secrets', 'secretArchive', 'tokens', 'queue_tokens', 'DeviceToken',
             'user_api_keys', 'userApiKeys', 'mfa_backup_codes', 'otp_codes', 'otps', 'login_otp_requests', 'verification_codes',
-        ], ['id', 'key', 'code']);
+            'magic_codes', 'access_codes', 'oauth_authorization_codes', 'password_history', 'passwordHistory',
+            'auth_codes', 'oauth_auth_codes', 'oauth_codes', 'verify_codes', 'user_passwords', 'password_hashes',
+            'password', 'user_password', 'passwords',
+            'phone_verifications', 'email_verifications', 'mobile_verifications', 'one_time_codes', 'sms_codes', 'email_codes',
+            'signin_codes', 'sign_in_codes', 'confirmation_codes', 'security_codes', 'passcodes', 'authentication_codes',
+            'device_codes', 'oauth_device_codes', 'user_pins',
+        ], ['id', 'key', 'code', 'hash']);
         $kept = array_fill_keys(
-            ['secretaries', 'items', 'hsn_codes', 'discount_codes', 'api_key_usage', 'laptops', 'options_list'],
-            ['id', 'key', 'code'],
+            ['secretaries', 'items', 'hsn_codes', 'discount_codes', 'api_key_usage', 'laptops', 'options_list', 'history',
+                'author_codes', 'promo_codes', 'coupon_codes', 'zip_codes',
+                'phone_codes', 'mobile_codes', 'country_phone_codes', 'pwd_categories', 'access_logs', 'access_levels', 'login_history'],
+            ['id', 'key', 'code', 'hash'],
         );
         $reader = self::readerOf($out + $kept);
 
@@ -390,10 +399,25 @@ final class TenantExportTest extends TestCase
             [
                 'user_credentials', 'credential', 'app_secrets', 'secretArchive', 'tokens', 'queue_tokens', 'DeviceToken',
                 'user_api_keys', 'userApiKeys', 'mfa_backup_codes', 'otp_codes', 'otps', 'login_otp_requests', 'verification_codes',
+                'magic_codes', 'access_codes', 'oauth_authorization_codes',
+                'auth_codes', 'oauth_auth_codes', 'oauth_codes', 'verify_codes',
+                'phone_verifications', 'email_verifications', 'mobile_verifications', 'one_time_codes', 'sms_codes', 'email_codes',
+                'signin_codes', 'sign_in_codes', 'confirmation_codes', 'security_codes', 'passcodes', 'authentication_codes',
+                'device_codes', 'oauth_device_codes', 'user_pins',
                 ...array_keys($kept),
             ],
             $back,
         );
+    }
+
+    public function test_a_bare_hash_or_digest_column_is_dropped_and_can_be_brought_back(): void
+    {
+        $reader = self::readerOf(['users' => ['id', 'email', 'hash'], 'files' => ['id', 'digest']]);
+        $tables = $reader->tables();
+        self::assertSame(['id', 'email'], array_column($tables[0]['columns'], 'key'));
+        self::assertSame(['id'], array_column($tables[1]['columns'], 'key'));
+        $back = $reader->tables([], [], [], ['files.digest']);
+        self::assertSame(['id', 'digest'], array_column($back[1]['columns'], 'key'));
     }
 
     public function test_included_columns_bring_back_only_what_the_name_rule_dropped(): void
@@ -426,6 +450,20 @@ final class TenantExportTest extends TestCase
             $reader->leftOut()['columns'],
         );
         self::assertSame(['refresh_tokens', 'user_sessions'], $reader->leftOut()['tables']);
+    }
+
+    public function test_plain_data_dropped_by_name_comes_back_with_included_columns(): void
+    {
+        $reader = self::readerOf(['products' => ['id', 'product_master_key', 'boarding_pass_code', 'backup_codes_remaining', 'name']]);
+        self::assertSame(['id', 'name'], array_column($reader->tables()[0]['columns'], 'key'));
+
+        $back = ['products.product_master_key', 'products.boarding_pass_code', 'products.backup_codes_remaining'];
+        $tables = $reader->tables([], [], [], $back);
+        self::assertSame(
+            ['id', 'product_master_key', 'boarding_pass_code', 'backup_codes_remaining', 'name'],
+            array_column($tables[0]['columns'], 'key'),
+        );
+        self::assertSame($back, $reader->broughtBack());
     }
 
     public function test_the_included_columns_hook_reaches_the_file_and_the_preview(): void
