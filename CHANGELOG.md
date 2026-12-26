@@ -5,6 +5,18 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.10.0] - 2026-12-27
+
+MINOR. Redis can be used with one ACL user per service, so its `default` user can be turned off.
+- New optional `REDIS_USERNAME` (with `REDIS_PASSWORD`) for the cache; `Cache` and `CacheManager::configure()` take a last
+  `username` argument. Without it nothing changes: the password alone logs in as `default`. If your own `Env` class already
+  declares `REDIS_USERNAME`, its type must be `?string`.
+- `PlatformTokenService` logs in with the user name in its Redis URL (`redis://user:password@host:port`). It used to ignore
+  the name and log in as `default`: remove a made-up name from the URL if you have one.
+- Fixed: `PlatformTokenService::fromEnv()` never read `PLATFORM_REDIS_URL` / `REDIS_URL` and always used localhost, unless
+  your own `Env` class declared them.
+- The ACL user needs its own key prefix (`REDIS_PREFIX`) and the commands the cache uses.
+
 ## [17.9.0] - 2026-12-27
 
 MINOR, security. A turned-off identity stops working on the API within about 15 seconds (up to 10 minutes while the auth

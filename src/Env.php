@@ -188,6 +188,7 @@ class Env
     // resolution chain instead of Cache.php reading $_ENV directly.
     public string $REDIS_HOST = '127.0.0.1';
     public int $REDIS_PORT = 6379;
+    public ?string $REDIS_USERNAME = null; // Redis ACL user; empty = Redis' `default` user
     public ?string $REDIS_PASSWORD = null;
     public int $REDIS_DATABASE = 0;
     public string $REDIS_PREFIX = 'stonescript:';

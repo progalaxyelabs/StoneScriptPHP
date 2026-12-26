@@ -19,7 +19,8 @@ class Cache
         int $database = 0,
         string $prefix = 'stonescript:',
         int $defaultTtl = 3600,
-        bool $enabled = true
+        bool $enabled = true,
+        string $username = ''
     ) {
         $this->prefix = $prefix;
         $this->defaultTtl = $defaultTtl;
@@ -30,9 +31,7 @@ class Cache
                 $this->redis = new Redis();
                 $this->redis->connect($host, $port);
 
-                if (!empty($password)) {
-                    $this->redis->auth($password);
-                }
+                Support\RedisLogin::apply($this->redis, $username, $password);
 
                 $this->redis->select($database);
             } catch (Exception $e) {
@@ -295,7 +294,8 @@ class Cache
             database: $env->REDIS_DATABASE,
             prefix: $env->REDIS_PREFIX,
             defaultTtl: $env->CACHE_DEFAULT_TTL,
-            enabled: $env->CACHE_ENABLED
+            enabled: $env->CACHE_ENABLED,
+            username: $env->REDIS_USERNAME ?? ''
         );
     }
 }
