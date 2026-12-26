@@ -57,11 +57,23 @@ final class TenantProvisionerTest extends TestCase
             'myplatform',
             'tenant',
             'http://gateway:9000',
-            'test-admin-token',
             '',
             '',
             'ssdb_pt_explicit0000000000000000',
         );
+    }
+
+    /** A call still written for 17.x has the admin token in 4th place: refuse it, and do not repeat the value. */
+    public function test_the_removed_admin_token_argument_is_refused(): void
+    {
+        new TestableTenantProvisioner('p', 'tenant', 'http://gateway:9000', 'https://auth.example.com');
+        try {
+            new TestableTenantProvisioner('p', 'tenant', 'http://gateway:9000', 'old-admin-token', 'https://auth.example.com');
+            $this->fail('must refuse');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('18.0.0', $e->getMessage());
+            $this->assertStringNotContainsString('old-admin-token', $e->getMessage());
+        }
     }
 
     /**
@@ -73,7 +85,6 @@ final class TenantProvisionerTest extends TestCase
             'myplatform',
             'tenant',
             'http://gateway:9000',
-            'test-admin-token',
         );
     }
 
@@ -309,7 +320,6 @@ final class TenantProvisionerTest extends TestCase
             'token (ssdb_pt_...), never the shared admin token — the gateway\'s ' .
             'platform_token_middleware rejects the admin token with 403 unknown token.'
         );
-        $this->assertNotSame('test-admin-token', $provisioner->capturedRequests[0]['token']);
     }
 
     public function test_no_runtime_token_is_a_clear_error_and_no_token_is_minted_with_the_admin_token(): void
@@ -375,7 +385,7 @@ final class TestableTenantProvisioner extends TenantProvisioner
         $this->queuedResponses[] = [$httpCode, $response, $curlErr];
     }
 
-    protected function postToGateway(string $path, string $payload, ?string $bearerToken = null): array
+    protected function postToGateway(string $path, string $payload, string $bearerToken): array
     {
         $this->capturedRequests[] = ['path' => $path, 'payload' => $payload, 'token' => $bearerToken];
         return array_shift($this->queuedResponses) ?? [201, '{}', ''];

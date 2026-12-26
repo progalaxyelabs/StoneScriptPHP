@@ -5,6 +5,18 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [18.0.0] - 2026-12-27
+
+MAJOR. An application no longer holds the gateway admin token. Needs gateway 5.6.0 or newer for account closing.
+- `GatewayTenantDatabaseRemover` and `TenantTeardownRoutes` use the platform's teardown-scope token
+  (`DB_GATEWAY_TEARDOWN_TOKEN`, option `gateway_teardown_token`) and call `POST /teardown/database/remove`.
+  The option `gateway_admin_token` and the admin route are gone. Issue the token with `POST /admin/platform-token`
+  `{"platform":"<p>","scope":"teardown"}` and set it for the platform.
+- `TenantProvisioner` no longer takes `$adminToken` (it was unused: the runtime token is the only credential it sends).
+  Remove that argument from every subclass constructor and call; pass `platformToken: $env->DB_GATEWAY_PLATFORM_TOKEN`.
+  A call that still passes it is refused at construction. `postToGateway()` now requires the bearer token.
+- Remove `DB_GATEWAY_ADMIN_TOKEN` from the application's runtime `.env`; it stays a workstation/deploy-tool setting.
+
 ## [17.10.0] - 2026-12-27
 
 MINOR. Redis can be used with one ACL user per service, so its `default` user can be turned off.

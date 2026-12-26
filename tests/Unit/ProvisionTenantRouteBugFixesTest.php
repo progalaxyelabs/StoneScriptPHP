@@ -646,7 +646,7 @@ final class SpyTenantProvisioner extends TenantProvisioner
 
     public function __construct()
     {
-        parent::__construct('testplatform', 'tenant', 'http://gateway.invalid', 'admin-token');
+        parent::__construct('testplatform', 'tenant', 'http://gateway.invalid');
     }
 
     protected function createTenantRecord(array $data): array

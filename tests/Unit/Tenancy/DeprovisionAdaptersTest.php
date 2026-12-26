@@ -26,7 +26,7 @@ final class DeprovisionAdaptersTest extends TestCase
     private const TENANT = '22222222-2222-4222-8222-222222222222';
     private const REQ = '44444444-4444-4444-8444-444444444444';
     private const ACTOR = '11111111-1111-4111-8111-111111111111';
-    private const TOKEN = 'admin-token-value';
+    private const TOKEN = 'teardown-token-value';
 
     /** @var list<array{string,string,string}> */
     private array $calls = [];
@@ -45,12 +45,12 @@ final class DeprovisionAdaptersTest extends TestCase
 
         $this->assertSame('rm-1', $id);
         [$path, $payload, $bearer] = $this->calls[0];
-        $this->assertSame('/admin/database/remove', $path);
+        $this->assertSame('/teardown/database/remove', $path, 'the teardown-scope route, not the admin route');
         $this->assertSame(self::TOKEN, $bearer);
         $this->assertSame([
             'actor' => self::ACTOR, 'reason' => 'user asked', 'platform' => 'acme',
-            'database' => 'acme_tenant_22222222_2222_4222_8222_222222222222', 'allow_main' => false,
-        ], json_decode($payload, true));
+            'database' => 'acme_tenant_22222222_2222_4222_8222_222222222222',
+        ], json_decode($payload, true), 'no allow_main: the teardown route rejects unknown fields');
     }
 
     public function test_remover_reads_a_wrapped_removal_id_and_believes_only_the_gateways_own_not_found(): void

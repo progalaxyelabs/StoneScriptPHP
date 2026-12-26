@@ -64,14 +64,13 @@ class Env
     public ?string $DB_GATEWAY_TENANT_SCHEMA_NAME = null;
     public ?string $DB_GATEWAY_UUID = null;
     public ?string $DB_GATEWAY_ADMIN_TOKEN = null;
-    // Optional explicit override for the per-platform scoped bearer token
-    // (format ssdb_pt_...) gateway v4.1.0+ requires on POST /admin/database/create,
-    // POST /v2/migrate, POST /v2/migrate-all, GET /v2/migrate-all/{job_id}. When
-    // unset, TenantProvisioner auto-provisions + caches this token at runtime via
-    // POST /admin/platform-token using DB_GATEWAY_ADMIN_TOKEN — platforms do not
-    // need to set this unless they want to pin a specific token (e.g. to avoid the
-    // re-provision round trip, or after an explicit rotation).
+    // The platform's runtime token (ssdb_pt_...): /call and creating a tenant database.
+    // Issued from the workstation (`php stone gateway:provision-token`); the application never mints it.
     public ?string $DB_GATEWAY_PLATFORM_TOKEN = null;
+    // The platform's teardown-scope token (gateway 5.6+): only POST /teardown/database/remove for
+    // this platform's tenant databases. Set it on a platform that closes accounts. The gateway
+    // ADMIN token (DB_GATEWAY_ADMIN_TOKEN, workstation tooling only) must not be in an application's runtime .env.
+    public ?string $DB_GATEWAY_TEARDOWN_TOKEN = null;
     public string $PLATFORM_ID = '';
     public string $SCHEMA_NAME = 'v1_0';
     public string $DATABASE_ID = 'main';
