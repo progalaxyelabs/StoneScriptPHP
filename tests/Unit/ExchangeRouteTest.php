@@ -304,6 +304,28 @@ class ExchangeRouteTest extends TestCase
         $this->assertSame('invalid_identity_token', $response->data['error']);
     }
 
+    /** Auth down: the keys cannot be fetched. Not a verdict on the token, so the client must keep it. */
+    public function test_unreachable_auth_service_returns_503_not_401(): void
+    {
+        $part = fn(array $p) => rtrim(strtr(base64_encode(json_encode($p)), '+/', '-_'), '=');
+        $issuer = 'http://127.0.0.1:1';
+        $token = $part(['alg' => 'RS256', 'typ' => 'JWT', 'kid' => 'k1']) . '.'
+            . $part(['iss' => $issuer, 'sub' => 'id-1', 'iat' => time(), 'exp' => time() + 60]) . '.c2ln';
+        $route = new TestableExchangeRoute($this->makeClient(), [], $this->makeConfig(), fn(array $claims) => ['owner']);
+        $route->stubToken = $token;
+        try {
+            (new \StoneScriptPHP\Auth\TokenExchangeService())->validateIdentityToken($token, "$issuer/api/auth/jwks", $issuer);
+            $this->fail('nothing listens there');
+        } catch (TokenExchangeException $e) {
+            $route->validateThrows = $e; // the exception a real outage gives
+        }
+
+        $response = $route->process();
+
+        $this->assertSame(503, $response->httpStatusCode);
+        $this->assertSame('token_verifier_unavailable', $response->data['error']);
+    }
+
     // ── no resolver → 501 ────────────────────────────────────────────────────
 
     public function test_no_roles_resolver_returns_501(): void

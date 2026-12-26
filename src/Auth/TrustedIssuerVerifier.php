@@ -74,12 +74,16 @@ class TrustedIssuerVerifier
     private string $lastRejection = '';
 
     public const REJECT_PLATFORM = 'platform_mismatch';
+    public const REJECT_REVOKED = 'identity_revoked';
+
+    /** @var array<string, IdentityRevocationFeed> turned-off identities, one feed per list URL; empty when no jwks issuer has one */
+    private array $revocations = [];
 
     /**
      * @param array<string, array<string, mixed>> $issuers issuer => verification config
      * @param string|null $jwksCacheDir Cache dir passed through to the JWKS validator
      */
-    public function __construct(array $issuers, private readonly ?string $jwksCacheDir = null)
+    public function __construct(array $issuers, private readonly ?string $jwksCacheDir = null, ?callable $feedFetcher = null)
     {
         if (empty($issuers)) {
             throw new \InvalidArgumentException(
@@ -113,6 +117,44 @@ class TrustedIssuerVerifier
             TenantClaimPolicy::acceptPlatformCodes($entry['platform_codes'] ?? []);
         }
         $this->issuers = $issuers;
+        $this->revocations = $this->buildRevocationFeeds($issuers, $feedFetcher);
+    }
+
+    /**
+     * Central auth publishes its turned-off identities next to its JWKS (`/api/auth/jwks` -> `/api/auth/revocations`).
+     * A jwks issuer whose `jwks_url` ends in `/api/auth/jwks`, or that names `revocations_url`, gets the feed; every
+     * token this verifier accepts (that issuer's and this API's local ones) is then checked against every such list.
+     * A jwks issuer with neither (a third-party IdP) has no such list.
+     *
+     * @param array<string, array<string, mixed>> $issuers
+     * @return array<string, IdentityRevocationFeed>
+     */
+    private function buildRevocationFeeds(array $issuers, ?callable $fetcher): array
+    {
+        $feeds = [];
+        foreach ($issuers as $entry) {
+            if (($entry['kind'] ?? null) !== 'jwks') {
+                continue;
+            }
+            $url = (string) ($entry['revocations_url'] ?? '');
+            $jwks = (string) ($entry['jwks_url'] ?? '');
+            $feeds[$url !== '' ? $url : $jwks] ??= $url !== ''
+                ? new IdentityRevocationFeed($url, $this->jwksCacheDir, fetcher: $fetcher)
+                : IdentityRevocationFeed::forJwksUrl($jwks, $this->jwksCacheDir, $fetcher);
+        }
+        return array_filter($feeds);
+    }
+
+    /** @param array<string, mixed> $claims */
+    private function identityRevoked(array $claims): bool
+    {
+        foreach ($this->revocations as $feed) {
+            if ($feed->refuses($claims)) {
+                log_error('TrustedIssuerVerifier: the identity of this token was turned off; token refused.');
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -205,6 +247,13 @@ class TrustedIssuerVerifier
         // Platform binding (SECURITY): the token must have been minted for THIS platform.
         if (!$this->platformAdmitted($claims, $entry, $issuer)) {
             $this->lastRejection = self::REJECT_PLATFORM;
+            return null;
+        }
+
+        // Turned-off identity (SECURITY): a token issued before the identity was turned off is dead, even if unexpired.
+        // An unreadable list throws TokenVerifierUnavailableException (never "nobody is revoked").
+        if ($this->identityRevoked($claims)) {
+            $this->lastRejection = self::REJECT_REVOKED;
             return null;
         }
 

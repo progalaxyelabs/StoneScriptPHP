@@ -356,6 +356,25 @@ class InvitationCompletionServiceTest extends TestCase
         }
     }
 
+    public function test_complete_answers_503_when_auth_cannot_be_asked(): void
+    {
+        $repository = $this->createMock(InvitationRepositoryInterface::class);
+        $repository->method('findByTokenHash')->willReturn($this->makeInvitation());
+        $repository->expects($this->never())->method('markAccepted');
+        $tokenExchange = $this->createMock(TokenExchangeService::class);
+        $tokenExchange->method('validateIdentityToken')
+            ->willThrowException(new TokenExchangeException('no keys', 'JWKS_FETCH_ERROR'));
+        $service = new InvitationCompletionService($tokenExchange, $this->createMock(ExternalAuthServiceClient::class));
+
+        try {
+            $service->complete('token', 'auth-token', $repository, fn($i) => $i->role, fn($i, $c, $r) => ['tenant_id' => 't'], $this->authConfig(), ['platform_secret' => 's', 'platform_code' => 'testapp']);
+            $this->fail('expected InvitationException');
+        } catch (InvitationException $e) {
+            $this->assertSame('token_verifier_unavailable', $e->getErrorCode());
+            $this->assertSame(503, $e->getHttpStatusCode());
+        }
+    }
+
     public function test_complete_throws_invalid_auth_token_when_jwks_validation_fails(): void
     {
         $repository = $this->createMock(InvitationRepositoryInterface::class);

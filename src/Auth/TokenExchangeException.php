@@ -14,6 +14,8 @@ namespace StoneScriptPHP\Auth;
  * - INVALID_SIGNATURE: JWT signature verification failed
  * - TOKEN_EXPIRED: JWT has expired
  * - VALIDATION_FAILED: Generic validation failure
+ * - ACCOUNT_TURNED_OFF: the auth service turned this identity off after the token was issued
+ * - VERIFIER_UNAVAILABLE: the turned-off list cannot be read; not a verdict on the token, try again
  * - CONFIG_ERROR: Missing or invalid configuration
  * - KEY_ERROR: Cannot load private key for signing
  * - SIGNING_ERROR: Failed to sign platform token
@@ -29,6 +31,12 @@ class TokenExchangeException extends \Exception implements \StoneScriptPHP\Excep
     {
         parent::__construct($message, 0, $previous);
         $this->errorCode = $errorCode;
+    }
+
+    /** The auth service could not be asked (its keys or its turned-off list): no verdict on the token, answer 503. */
+    public function isVerifierUnavailable(): bool
+    {
+        return in_array($this->errorCode, ['VERIFIER_UNAVAILABLE', 'JWKS_FETCH_ERROR', 'JWKS_INVALID', 'JWKS_PARSE_ERROR'], true);
     }
 
     /**

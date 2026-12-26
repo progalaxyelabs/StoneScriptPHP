@@ -45,7 +45,18 @@ class ValidateJwtMiddleware implements MiddlewareInterface
         $token = $this->extractToken($authHeader);
 
         // Verify and decode JWT token
-        $payload = $this->jwtHandler->verifyToken($token);
+        try {
+            $payload = $this->jwtHandler instanceof \StoneScriptPHP\Auth\StrictTokenVerifier
+                ? $this->jwtHandler->verifyTokenStrict($token)
+                : $this->jwtHandler->verifyToken($token);
+        } catch (\StoneScriptPHP\Auth\TokenVerifierUnavailableException $e) {
+            // Infrastructure failure, not a refusal: 503, so clients keep the session and try again.
+            log_error('ValidateJwtMiddleware: token verification unavailable: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+            http_response_code(503);
+            $response = new ApiResponse('error', 'Token verification is temporarily unavailable. Try again shortly.', null, 503);
+            $response->errorCode = 'token_verifier_unavailable';
+            return $response;
+        }
 
         if ($payload === false) {
             http_response_code(401);

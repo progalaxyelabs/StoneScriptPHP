@@ -39,6 +39,27 @@ class TokenExchangeService
     /** @var int JWKS cache TTL in seconds */
     private int $cacheTTL = 3600;
 
+    /** @var array<string, IdentityRevocationFeed|null> one feed per JWKS URL */
+    private array $revocationFeeds = [];
+
+    /** @var (callable(string): ?string)|null body fetcher for the revocation list, replaced in tests */
+    private $revocationFetcher = null;
+
+    /** Tests: read the revocation list through this callable instead of HTTP. */
+    public function useRevocationFetcher(callable $fetcher): void
+    {
+        $this->revocationFetcher = $fetcher;
+        $this->revocationFeeds = [];
+    }
+
+    private function revocationFeedFor(string $jwksUrl): ?IdentityRevocationFeed
+    {
+        if (!array_key_exists($jwksUrl, $this->revocationFeeds)) {
+            $this->revocationFeeds[$jwksUrl] = IdentityRevocationFeed::forJwksUrl($jwksUrl, null, $this->revocationFetcher);
+        }
+        return $this->revocationFeeds[$jwksUrl];
+    }
+
     // ── Public API ────────────────────────────────────────────────────────────
 
     /**
@@ -119,8 +140,16 @@ class TokenExchangeService
                 }
             }
 
+            // Turned-off identity: a sign-in token issued before the turn-off must not buy a new platform token.
+            // An unreadable list refuses the token (VERIFIER_UNAVAILABLE below), never "nobody is revoked".
+            if ($this->revocationFeedFor($jwksUrl)?->refuses($claims)) {
+                throw new TokenExchangeException('This account is turned off', 'ACCOUNT_TURNED_OFF');
+            }
+
             return $claims;
 
+        } catch (TokenVerifierUnavailableException $e) {
+            throw new TokenExchangeException('Token verification is temporarily unavailable', 'VERIFIER_UNAVAILABLE', $e);
         } catch (\Firebase\JWT\ExpiredException $e) {
             throw new TokenExchangeException('Identity token has expired', 'TOKEN_EXPIRED');
         } catch (\Firebase\JWT\SignatureInvalidException $e) {

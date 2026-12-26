@@ -142,6 +142,13 @@ class ExchangeRoute extends BaseExternalAuthRoute
             $authClaims = $this->validateIdentity($authToken);
         } catch (TokenExchangeException $e) {
             log_error('ExchangeRoute: auth token validation failed: ' . $e->getMessage());
+            if ($e->isVerifierUnavailable()) {
+                // Auth could not be asked: not a verdict on the token, so the client must keep it and try again.
+                $response = new ApiResponse('error', 'Token verification is temporarily unavailable. Try again shortly.',
+                    ['error' => 'token_verifier_unavailable'], 503);
+                $response->errorCode = 'token_verifier_unavailable';
+                return $response;
+            }
             return new ApiResponse(
                 'error',
                 'Invalid or expired auth token',

@@ -43,16 +43,17 @@ class MultiAuthJwtValidator
     private array $authServers;
     private array $jwksCache = [];
     private array $jwksCacheTime = [];
-    private string $cacheDir;
+    private ?string $cacheDir;
 
     /**
      * @param array $authServers Configuration array with issuer details
-     * @param string|null $cacheDir Directory for persistent JWKS cache (defaults to system temp dir)
+     * @param string|null $cacheDir Directory for the persistent JWKS cache; only this API's OS user may be able to write
+     *        it, because the keys in it are trusted. Default: a private per-user directory in the system temp dir.
      */
     public function __construct(array $authServers, ?string $cacheDir = null)
     {
         $this->authServers = $authServers;
-        $this->cacheDir = $cacheDir ?? sys_get_temp_dir();
+        $this->cacheDir = \StoneScriptPHP\Support\PrivateDir::forAuthCache($cacheDir);
     }
 
     /**
@@ -318,23 +319,17 @@ class MultiAuthJwtValidator
     }
 
     /**
-     * Read JWKS from persistent cache (APCu or file).
+     * Read JWKS from the persistent file cache. Not APCu: all PHP-FPM pools of one master share it, so another API on the
+     * same server could write the keys this one trusts.
      *
      * @return array{jwks: array, time: int}|null Cached data or null
      */
     private function readPersistentCache(string $issuerType): ?array
     {
-        $cacheKey = 'stonescriptphp_jwks_' . md5($issuerType);
-
-        // Try APCu first
-        if (function_exists('apcu_fetch')) {
-            $data = apcu_fetch($cacheKey, $success);
-            if ($success && is_array($data) && isset($data['jwks'], $data['time'])) {
-                return $data;
-            }
+        if ($this->cacheDir === null) {
+            return null;
         }
-
-        // File-based fallback
+        $cacheKey = 'stonescriptphp_jwks_' . md5($issuerType);
         $filePath = $this->cacheDir . '/' . $cacheKey . '.json';
         if (!is_file($filePath)) {
             return null;
@@ -354,25 +349,23 @@ class MultiAuthJwtValidator
     }
 
     /**
-     * Write JWKS to persistent cache (APCu and file).
+     * Write JWKS to the persistent file cache.
      */
     private function writePersistentCache(string $issuerType, array $jwksData): void
     {
+        if ($this->cacheDir === null) {
+            return;
+        }
         $cacheKey = 'stonescriptphp_jwks_' . md5($issuerType);
         $data = ['jwks' => $jwksData, 'time' => time()];
 
-        // Write to APCu if available
-        if (function_exists('apcu_store')) {
-            apcu_store($cacheKey, $data, 86400); // 24h max TTL in APCu
-        }
-
-        // Write to file (atomic via temp + rename)
+        // Atomic via temp + rename
         $filePath = $this->cacheDir . '/' . $cacheKey . '.json';
         $tmpPath = $filePath . '.' . getmypid() . '.tmp';
 
         $json = json_encode($data, JSON_UNESCAPED_SLASHES);
-        if (@file_put_contents($tmpPath, $json, LOCK_EX) !== false) {
-            @rename($tmpPath, $filePath);
+        if (@file_put_contents($tmpPath, $json, LOCK_EX) === false || !@rename($tmpPath, $filePath)) {
+            @unlink($tmpPath);
         }
     }
 
