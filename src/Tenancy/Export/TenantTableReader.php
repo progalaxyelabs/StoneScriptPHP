@@ -16,14 +16,18 @@ final class TenantTableReader
 
     /** Framework bookkeeping and credential stores: never exported. A platform adds its own with excludedTables(). */
     private const INTERNAL = '/^(framework_|_|request_logs$|webhook_quarantine$|schema_migrations$|migrations$|api_keys$|oauth_providers$'
-        . '|tenant_provision_requests$)|(^|_)(refresh|personal_access|verification|password_reset)_tokens?$/';
+        . '|tenant_provision_requests$)|(^|_)(refresh|personal_access|verification|password_reset)_tokens?$'
+        . '|(^|_)(password|passwd)(s|_?(history|histories|hash(es)?))?$/';
 
     /**
      * Credential stores by name: the column in it may be just `key` or `code`. `secretaries` is not one; a queue's
      * `tokens` comes back with includedTables().
      */
     private const CREDENTIAL_TABLE = '/credential|secret(?!ar)|token|api_?keys?$|(^|_)otps?(_|$)'
-        . '|(^|_)(mfa|2fa|two_factor|totp|backup|recovery|verification|login|reset)_?codes?$/';
+        . '|(^|_)(mfa|2fa|two_factor|totp|backup|recovery|verification|verify|login|reset|magic|access|o?auth|authorization'
+        . '|one_time|sms|email|signin|sign_in|confirmation|security|authentication|device|pass)_?codes?$'
+        . '|(^|_)(phone|email|mobile|sms)_?verifications?$'
+        . '|(^|_)(user|login|staff|account|[mt]|upi)_?pins?(_?(hash(es)?|history))?$/';
 
     /** Sign-in session stores. */
     private const SESSION_TABLE = '/(^|_)sessions$|^((user|auth|login|web|php)_)?session$/';
@@ -46,7 +50,7 @@ final class TenantTableReader
         . '|(^|_)token_(plain|sha\d+|value)|(^|_)(tokens?|otps?|salts?)(_hash(es)?)?$'
         . '|(^|_)(pwds?|pass|pws?)(_?(hash(es)?|salts?))?$|(^|_)(jwt|totp)s?$|_seed$|security_answer|(^|_)(magic|reset|login)_?link(?!ed)'
         . '|(^|_)(otp|mfa|2fa|two_factor|verification|verify|reset|login|access|auth|authorization|magic)_?codes?(_hash(es)?)?$'
-        . '|(^|_)code_(hash(es)?|verifier)$|^pins?$'
+        . '|(^|_)code_(hash(es)?|verifier)$|^pins?$|^(hash|digest)(es)?$'
         . '|^(?!(.*_)?(address|postal|delivery|shipping|billing|pincode)_(.*_)?(store|shop|branch|office|site|company|business|home)_pins?$)'
         . '(.*_)?(?!(from|to|delivery|shipping|billing|mailing|pickup|drop|origin|destination|dest|source|postal|area|city|district|address|addr'
         . '|warehouse|hub|depot|residential|permanent|registered'

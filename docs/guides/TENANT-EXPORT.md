@@ -33,7 +33,7 @@ Subclass `TenantExportRoute`:
 | `extraFiles($archive)` | add readable reports (`$archive->csv()`) or rendered documents (`$archive->file()`) |
 | `excludedTables()` | caches and indexes that are not the tenant's data |
 | `excludedColumns()` | `"table.column"`: secrets the name filter cannot see, including any JSON column holding one |
-| `includedTables()` | session, token or settings tables that are the tenant's data after all (`class_sessions`, `queue_tokens`). **Including a key/value table exports every value in it, secrets included** |
+| `includedTables()` | session, token, code or settings tables that are the tenant's data after all (`class_sessions`, `queue_tokens`). **Including a key/value table exports every value in it, secrets included** |
 | `includedColumns()` | `"table.column"`: columns dropped by name that are plain data (`orders.customer_pin` holding a postal code). No effect on a table that is left out or on a key/value settings table; `excludedColumns()` wins |
 | `tablesFolder()` | where the per-table files go (default `all-data`) |
 | `maxPerHour()`, `timeLimitSeconds()`, `filename()` | limits and name |
@@ -41,9 +41,15 @@ Subclass `TenantExportRoute`:
 Never exported: tables named `framework_*` or `_*`, migration ledgers, `request_logs`, `webhook_quarantine` and the
 credential stores (`api_keys`, `oauth_providers`, refresh, personal access, password reset and verification tokens,
 `tenant_provision_requests`). Also left out, unless `includedTables()` names them: tables with `credential`, `secret` or
-`token` in the name (not `secretaries`), API key, OTP and MFA, backup, recovery, verification, login or reset code tables
-(`user_api_keys`, `otp_codes`), `*_sessions` tables, and settings tables (`settings`, `app_settings`, `*_config`, ...) made of a key
-column and a value column.
+`token` in the name (not `secretaries`), API key, OTP and MFA, backup, recovery, verification, login, reset, magic, access, auth
+and authorization code tables (`user_api_keys`, `otp_codes`, `magic_codes`, `access_codes`, `oauth_authorization_codes`),
+SMS, email, phone, device and other sign-in code tables (`sms_codes`, `phone_verifications`, `one_time_codes`,
+`device_codes`), PIN tables (`user_pins`), `*_sessions` tables, and settings tables (`settings`, `app_settings`,
+`*_config`, ...) made of a key column and a value column.
+
+Password tables (`password`, `user_passwords`, `password_history`, `password_hashes`) are never exported, and
+`includedTables()` cannot bring them back. A bare `hash` or `digest` column on any other table is dropped too;
+`includedColumns()` restores it (`files.digest`).
 
 Columns dropped by name: passwords (`pwd`, `pw`, `*_pass`), secrets, credentials, security answers, encrypted values,
 signing/access/encryption/master/license/API/SSH/session/auth keys, tokens, JWTs, `*_seed`, salts, HMACs, cookies, webhook
@@ -53,8 +59,14 @@ URLs, magic, reset and login links, one-time, verification, access, authorizatio
 `consignee_pin`). `store`, `shop`, `branch`, `office`, `site`, `company`, `business` and `home` before `_pin` also need
 `address`, `postal`, `delivery`, `shipping`, `billing` or `pincode` in the name: `store_address_pin` is kept,
 `from_store_pin` is not. Plain data under a dropped name comes back with `includedColumns()`: a postal code called
-`customer_pin`, `branch_pin` or just `pin`, a card approval code (`payments.auth_code`), a medicine's `salt`. Look for the
-opposite in the preview too: a login PIN called `staff_pin_code` or `pin_number` is not recognised.
+`customer_pin`, `branch_pin` or just `pin`, a card approval code (`payments.auth_code`), a medicine's `salt`, a product's
+`product_master_key`, a ticket's `boarding_pass_code`, a count such as `backup_codes_remaining`. Name each as
+`"table.column"`.
+
+Check the preview for the opposite too: secrets the rules do not recognise are exported. A login PIN called
+`staff_pin_code` or `pin_number` is one. The same goes for a table such as `invite_codes` or `activation_codes` with a
+bare `code`: it is exported unless you name it in `excludedTables()`.
+
 `manifest.json` lists everything that was left out.
 
 The URL's `{tenantId}`, the signed-in tenant and the database the gateway client is routed to must all be the same, or

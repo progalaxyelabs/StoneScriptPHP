@@ -5,6 +5,23 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.7.1] - 2026-12-26
+
+PATCH. Follow-ups to the 17.5.4 data download review. Integrators: run `php stone tenant-export:preview` again; the
+export now leaves out more tables and columns.
+
+### Changed
+- Tables whose secret sits in a bare `code` column are left out whole: magic, access, auth, verify and authorization
+  code tables (`magic_codes`, `access_codes`, `oauth_codes`, `oauth_authorization_codes`), phone, email and mobile
+  verification tables, sign-in, one-time, sms and email code tables, `passcodes`, and `user_pins`.
+  `includedTables()` brings one back.
+- Password tables (`password`, `user_passwords`, `password_history`, `password_hashes`) are internal: left out whole,
+  and `includedTables()` can never bring them back.
+- A bare `hash` or `digest` column is dropped on every table (`users.hash`, `files.digest`);
+  `includedColumns()` restores it.
+- Guide: `product_master_key`, `boarding_pass_code` and `backup_codes_remaining` are dropped by name but are not secrets;
+  `includedColumns()` restores them (now covered by a test).
+
 ## [17.7.0] - 2026-12-26
 
 MINOR, security, **BREAKING**: third-party JWKS issuers whose tokens carry no `platform_code` claim are now refused
