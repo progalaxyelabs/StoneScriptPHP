@@ -87,7 +87,7 @@ TenantTeardownRoutes::register($router, [
 $sequence = new TenantDeprovisioningSequence(
     main: $store,                         // DatabaseMainTenantStore
     mainRows: $store,                     // same object: it also implements DeprovisionMainStore
-    databases: new GatewayTenantDatabaseRemover('acme', $gatewayUrl, $adminToken),
+    databases: new GatewayTenantDatabaseRemover('acme', $gatewayUrl, $teardownToken),
     archiver: new AuditTrailRowArchiver($request),
     journal: new DatabaseDeprovisionJournal(),
     authority: $authority,                // optional: the shared sign-in service's two status calls
@@ -104,8 +104,10 @@ Run `php stone generate tenancy` and `php stone generate audit-trail` (and migra
 
 ## The gateway credential
 
-`GatewayTenantDatabaseRemover` calls `POST /admin/database/remove`, which needs the gateway ADMIN token and a gateway
-started with remove enabled. Keep that token only on the node that runs deprovisioning, in a secret file. The tenant
+`GatewayTenantDatabaseRemover` calls `POST /teardown/database/remove` (gateway 5.6+) with the platform's TEARDOWN-scope
+token (`DB_GATEWAY_TEARDOWN_TOKEN`) and needs a gateway started with remove enabled. That token reaches nothing else and
+only this platform's tenant databases (never a main database); the gateway ADMIN token is never configured in the
+application. Issue it from the workstation: `POST /admin/platform-token {"platform":"acme","scope":"teardown"}`. The tenant
 remove of the gateway is not used on purpose: it also walks and removes the platform's own rows, which a platform may
 be required to keep.
 

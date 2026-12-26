@@ -8,7 +8,7 @@ use StoneScriptPHP\Tenancy\TenantIdRule;
 
 /**
  * Removes a tenant database through the StoneScriptDB Gateway's database remove path (gateway 4.15+,
- * `POST /admin/database/remove`): one exported snapshot is dumped, the dump is test-restored into a scratch database and
+ * `POST /teardown/database/remove`, gateway 5.6+): one exported snapshot is dumped, the dump is test-restored into a scratch database and
  * compared, the database must be quiet, and only then it is dropped and forgotten by the registry. The dump is kept (the
  * restore key is the returned removal id). Never `DROP DATABASE` by hand.
  *
@@ -17,10 +17,11 @@ use StoneScriptPHP\Tenancy\TenantIdRule;
  * archived (and what a law makes it KEEP, e.g. billing records) in its `archive_business_rows` hook, so only the
  * database part is delegated here.
  *
- * CREDENTIAL: the gateway accepts this call only with its ADMIN token (plus its admin IP allow-list); a platform token
- * cannot remove. Configure the token only on the node that runs deprovisioning jobs, from a secret file, never in the
- * public request path's environment where avoidable. The gateway must run with remove enabled (GATEWAY_REMOVE_ENABLED);
- * otherwise it answers 403 remove_disabled and this class fails loudly.
+ * CREDENTIAL: the platform's TEARDOWN-scope token (DB_GATEWAY_TEARDOWN_TOKEN; the workstation issues it with
+ * `POST /admin/platform-token {"scope":"teardown"}`). It reaches only this call, only for this platform's tenant
+ * databases (never a main database); the gateway admin token never belongs in an application environment. The gateway
+ * must run with remove enabled (GATEWAY_REMOVE_ENABLED); otherwise it answers 403 remove_disabled and this class fails
+ * loudly.
  */
 final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
 {
@@ -30,7 +31,7 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
     public function __construct(
         private readonly string $platformSlug,
         private readonly string $gatewayUrl,
-        #[\SensitiveParameter] private readonly string $adminToken,
+        #[\SensitiveParameter] private readonly string $teardownToken,
         private readonly string $tenantSchema = 'tenant',
         ?callable $transport = null,
     ) {
@@ -40,8 +41,8 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
     public function remove(string $platformTenantId, string $actorId, string $reason, ?string $storedDatabaseName = null): ?string
     {
         $step = DeprovisioningException::STEP_DATABASE;
-        if ($this->adminToken === '') {
-            throw new DeprovisioningException($step, 'The gateway admin token is not configured for database removal');
+        if ($this->teardownToken === '') {
+            throw new DeprovisioningException($step, 'DB_GATEWAY_TEARDOWN_TOKEN is not configured for database removal');
         }
         $why = TenantIdRule::violation($platformTenantId, $this->platformSlug, $this->tenantSchema);
         if ($why !== null) {
@@ -58,9 +59,8 @@ final class GatewayTenantDatabaseRemover implements TenantDatabaseRemover
             'reason' => $reason,
             'platform' => $this->platformSlug,
             'database' => $database,
-            'allow_main' => false,
         ], JSON_THROW_ON_ERROR);
-        [$status, $body] = ($this->transport)('/admin/database/remove', $payload, $this->adminToken);
+        [$status, $body] = ($this->transport)('/teardown/database/remove', $payload, $this->teardownToken);
         if ($body === false) {
             throw new DeprovisioningException($step, 'Gateway unreachable while removing the tenant database');
         }

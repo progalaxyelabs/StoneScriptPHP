@@ -26,12 +26,8 @@ use StoneScriptPHP\Database;
  *       }
  *   }
  *
- *   // In index.php:
- *   'provisioner' => new AcmeProvisioner('acme', $env->SCHEMA_NAME, $env->DB_GATEWAY_URL, $env->DB_GATEWAY_ADMIN_TOKEN),
- *
- *   // Optional: pin a specific platform token instead of auto-provisioning one
- *   // on every provision() call (see getPlatformToken() below):
- *   'provisioner' => new AcmeProvisioner('acme', $env->SCHEMA_NAME, $env->DB_GATEWAY_URL, $env->DB_GATEWAY_ADMIN_TOKEN, platformToken: $env->DB_GATEWAY_PLATFORM_TOKEN),
+ *   // In index.php (the application never holds the gateway admin token):
+ *   'provisioner' => new AcmeProvisioner('acme', $env->SCHEMA_NAME, $env->DB_GATEWAY_URL, platformToken: $env->DB_GATEWAY_PLATFORM_TOKEN),
  */
 abstract class TenantProvisioner
 {
@@ -47,11 +43,16 @@ abstract class TenantProvisioner
         protected string $platformCode,
         protected string $schemaName,
         protected string $gatewayUrl,
-        protected string $adminToken,
         protected string $authServiceUrl = '',      // NEW: auth service HTTP URL
         protected string $platformSecret = '',       // NEW: X-Platform-Secret value
         protected ?string $platformToken = null,     // NEW: explicit DB_GATEWAY_PLATFORM_TOKEN override
-    ) {}
+    ) {
+        // Until 18.0 the 4th argument was the gateway admin token: a call not updated yet must not use it as a URL.
+        if ($authServiceUrl !== '' && !preg_match('#^https?://#i', $authServiceUrl)) {
+            throw new \InvalidArgumentException('TenantProvisioner: the 4th argument is the auth service URL (http/https). '
+                . 'The gateway admin token argument was removed in 18.0.0; drop it from this call.');
+        }
+    }
 
     /**
      * Run the full provisioning sequence.
@@ -276,19 +277,13 @@ abstract class TenantProvisioner
      *
      * @param string      $path        Gateway path, e.g. '/admin/database/create'.
      * @param string      $payload     JSON request body.
-     * @param string|null $bearerToken Bearer token for the Authorization header.
-     *   Callers MUST pass the correct token for the target endpoint — gateway-wide
-     *   admin operations (POST /admin/platform-token) take the shared admin token;
-     *   platform-scoped operations (POST /admin/database/create) take the
-     *   per-platform token from getPlatformToken(). Defaults to $this->adminToken
-     *   for backward compatibility with any direct callers, but createDatabase()
-     *   always passes the resolved platform token explicitly.
+     * @param string      $bearerToken The platform's runtime token (from getPlatformToken()) for the Authorization header.
      * @return array{0:int,1:string|false,2:string} [httpCode, response, curlError]
      */
-    protected function postToGateway(string $path, string $payload, ?string $bearerToken = null): array
+    protected function postToGateway(string $path, string $payload, string $bearerToken): array
     {
         $gatewayUrl = rtrim($this->gatewayUrl, '/');
-        $token = $bearerToken ?? $this->adminToken;
+        $token = $bearerToken;
 
         $ch = curl_init("$gatewayUrl$path");
         curl_setopt_array($ch, [

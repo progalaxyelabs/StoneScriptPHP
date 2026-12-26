@@ -30,7 +30,7 @@ use StoneScriptPHP\Tenancy\Provisioning\TenantDeprovisioningSequence;
  * | POST /internal/account/detach     | archives the person's rows in tenants they do not own alone              |
  *
  * They carry no user token: add {@see publicPaths()} to the JWT middleware's excluded paths. Do not expose them in a browser
- * client. Removing the tenant database needs the gateway ADMIN token (DB_GATEWAY_ADMIN_TOKEN, or option `gateway_admin_token`).
+ * client. Removing the tenant database needs the platform's gateway TEARDOWN token (DB_GATEWAY_TEARDOWN_TOKEN, or option `gateway_teardown_token`).
  */
 final class TenantTeardownRoutes
 {
@@ -46,7 +46,7 @@ final class TenantTeardownRoutes
      *     secret: \Closure():string,
      *     tenant: TenantTeardownHooks,
      *     account: AccountTeardownHooks,
-     *     gateway_admin_token?: \Closure():string,
+     *     gateway_teardown_token?: \Closure():string,
      *     sequence?: \Closure(DeprovisionRequest):TenantDeprovisioningSequence,
      * } $options all three of secret, tenant and account are required: an auth server that finds one endpoint missing cannot
      *            finish closing an account. `sequence` replaces the default wiring (tests, an own archiver).
@@ -61,8 +61,8 @@ final class TenantTeardownRoutes
             }
         }
         $hooks = $options['tenant'];
-        $adminToken = $options['gateway_admin_token'] ?? static fn (): string => (string) (Env::get_instance()->DB_GATEWAY_ADMIN_TOKEN ?? '');
-        $sequence = $options['sequence'] ?? static fn (DeprovisionRequest $r): TenantDeprovisioningSequence => self::sequence($r, $hooks, $adminToken());
+        $teardownToken = $options['gateway_teardown_token'] ?? static fn (): string => (string) (Env::get_instance()->DB_GATEWAY_TEARDOWN_TOKEN ?? '');
+        $sequence = $options['sequence'] ?? static fn (DeprovisionRequest $r): TenantDeprovisioningSequence => self::sequence($r, $hooks, $teardownToken());
 
         $router->post(self::TENANT_PATH, new PostTenantDeprovisionRoute($options['secret'], $hooks, $sequence), isPublic: true, group: 'internal', service: 'webhook');
         foreach (self::ACCOUNT_ACTIONS as $action) {
@@ -76,19 +76,19 @@ final class TenantTeardownRoutes
         return [self::TENANT_PATH, ...array_map(static fn (string $a): string => "/internal/account/$a", self::ACCOUNT_ACTIONS)];
     }
 
-    private static function sequence(DeprovisionRequest $request, TenantTeardownHooks $hooks, #[\SensitiveParameter] string $adminToken): TenantDeprovisioningSequence
+    private static function sequence(DeprovisionRequest $request, TenantTeardownHooks $hooks, #[\SensitiveParameter] string $teardownToken): TenantDeprovisioningSequence
     {
         $env = Env::get_instance();
         $platform = trim((string) $env->DB_GATEWAY_PLATFORM);
         $url = trim((string) $env->DB_GATEWAY_URL);
-        if ($platform === '' || $url === '' || trim($adminToken) === '') {
-            throw new TeardownNotConfiguredException('gateway URL, platform or admin token is missing');
+        if ($platform === '' || $url === '' || trim($teardownToken) === '') {
+            throw new TeardownNotConfiguredException('gateway URL, platform or teardown token is missing');
         }
         $store = new DatabaseMainTenantStore();
         return new TenantDeprovisioningSequence(
             $store,
             $store,
-            new GatewayTenantDatabaseRemover($platform, $url, trim($adminToken), trim((string) $env->DB_GATEWAY_TENANT_SCHEMA_NAME) ?: 'tenant'),
+            new GatewayTenantDatabaseRemover($platform, $url, trim($teardownToken), trim((string) $env->DB_GATEWAY_TENANT_SCHEMA_NAME) ?: 'tenant'),
             new AuditTrailRowArchiver($request),
             new DatabaseDeprovisionJournal(),
             null,   // the caller IS the authority: it marks its own statuses after a 200
