@@ -5,6 +5,26 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.6.1] - 2026-12-26
+
+PATCH, security. `Router::dispatch()` now puts the route's declared `group` and `action` into `$request['route']`.
+Before, they were registered but never handed to middleware, so any middleware that gates on `group` (for example an
+app's "payroll" membership gate) never ran and its routes were open to every signed-in account. Update and redeploy
+any app that gates on `$request['route']['group']`.
+
+### Fixed
+- `$request['route']['group']` and `['action']` are now set for matched routes.
+
+Also in this release: `Router::dispatch()` canonicalises the path before matching. Paths containing an encoded slash
+or backslash (`%2f`, `%5c`), a raw backslash, or a dot segment (raw or `%2e`) are refused with 400. Repeated slashes
+are collapsed and percent-encoded unreserved characters are decoded (`/api/%70ayroll` is `/api/payroll`), so a path
+can no longer reach a route, or skip its gate, differently from how a front proxy read it.
+
+### Added
+- `Router::canonicalPath()`; tests for ambiguous paths (`/x/1%2f..%2f..%2fhealth`, `//api//payroll/me`, `/api/%70ayroll/me`).
+- Tests through the real Router: a group gate refuses a non-member (read and write) and lets a member through; every
+  `$request['route'][...]` key read in `src/` must be one the Router passes.
+
 ## [17.6.0] - 2026-12-25
 
 MINOR. Builtin Google sign-in keeps Login and Register apart. Needs `@progalaxyelabs/stonescriptphp-client-core` 4.7.0

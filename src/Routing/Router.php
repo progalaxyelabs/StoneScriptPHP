@@ -420,6 +420,12 @@ class Router
         \StoneScriptPHP\Persistence\PersistenceLedger::reset();
         $method = strtoupper($incoming?->method ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $path = $incoming?->path ?? parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        $path = self::canonicalPath((string) $path);
+        if ($path === null) {
+            // Ambiguous path (encoded slash/backslash or dot segment): a front proxy and this router could
+            // disagree on which route it names, so it is refused before any routing or gate.
+            return new ApiResponse('error', 'Bad request: ambiguous path', null, 400);
+        }
 
         // Pre-match route BEFORE running middleware so middleware (e.g. JwtAuthMiddleware)
         // can inspect the route's is_public flag without needing a separate excludedPaths list.
@@ -452,6 +458,8 @@ class Router
                 'access'        => $match['access'] ?? null,
                 'token_type'    => $match['token_type'] ?? 'access',
                 'service'       => $match['service'] ?? 'shared',
+                'group'         => $match['group'] ?? null,
+                'action'        => $match['action'] ?? null,
                 'handler_class' => is_object($match['handler']) ? get_class($match['handler']) : $match['handler'],
                 'request'       => $match['request'] ?? null,
                 'streaming'     => $match['streaming'] ?? false,
@@ -524,6 +532,28 @@ class Router
     }
 
     /**
+     * Canonical form of a request path, or null when the path is ambiguous and must be refused (400).
+     * Decodes percent-encoded unreserved characters (so /api/%70ayroll == /api/payroll), collapses repeated
+     * slashes, and refuses encoded slash/backslash, raw backslash and dot segments (raw or encoded).
+     */
+    public static function canonicalPath(string $path): ?string
+    {
+        if (preg_match('/%(2f|5c)/i', $path) === 1 || str_contains($path, '\\')) {
+            return null;
+        }
+        $path = preg_replace_callback('/%([0-9A-Fa-f]{2})/', static function (array $m): string {
+            $c = chr((int) hexdec($m[1]));
+            return preg_match('/^[A-Za-z0-9\-._~]$/', $c) === 1 ? $c : strtoupper($m[0]);
+        }, $path) ?? '';
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '.' || $segment === '..') {
+                return null;
+            }
+        }
+        return preg_replace('#/{2,}#', '/', $path) ?? '/';
+    }
+
+    /**
      * Match route and extract parameters
      *
      * @param string $method
@@ -549,6 +579,8 @@ class Router
                     'access'     => $this->routeMeta[$routeKey]['access'] ?? null,
                     'token_type' => $this->routeMeta[$routeKey]['token_type'] ?? 'access',
                     'service'   => $this->routeMeta[$routeKey]['service'] ?? 'shared',
+                    'group'     => $this->routeMeta[$routeKey]['group'] ?? null,
+                    'action'    => $this->routeMeta[$routeKey]['action'] ?? null,
                     'request'   => $this->routeMeta[$routeKey]['request'] ?? null,
                     'streaming' => $this->routeMeta[$routeKey]['streaming'] ?? false,
                     'head'      => $this->routeMeta[$routeKey]['head'] ?? null,
@@ -570,6 +602,8 @@ class Router
                     'access'     => $this->routeMeta[$routeKey]['access'] ?? null,
                     'token_type' => $this->routeMeta[$routeKey]['token_type'] ?? 'access',
                     'service'   => $this->routeMeta[$routeKey]['service'] ?? 'shared',
+                    'group'     => $this->routeMeta[$routeKey]['group'] ?? null,
+                    'action'    => $this->routeMeta[$routeKey]['action'] ?? null,
                     'request'   => $this->routeMeta[$routeKey]['request'] ?? null,
                     'streaming' => $this->routeMeta[$routeKey]['streaming'] ?? false,
                     'head'      => $this->routeMeta[$routeKey]['head'] ?? null,
