@@ -61,6 +61,11 @@ class PostAdminActivateRoute implements IRouteHandler
             return res_error('Unauthorized', 401);
         }
 
+        // The subscription tables key on a uuid tenant id (17.8.0); a malformed one is a caller error, not a 500.
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', (string) $this->tenant_id)) {
+            return res_error('tenant_id must be a uuid', 400);
+        }
+
         try {
             $gw = Database::getGatewayClient();
             $prev = $gw->getTenantId();

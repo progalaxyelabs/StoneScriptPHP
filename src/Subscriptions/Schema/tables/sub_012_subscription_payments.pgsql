@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
     id SERIAL PRIMARY KEY,
     subscription_id INTEGER REFERENCES subscriptions(id),
     platform_code VARCHAR(50) NOT NULL,
-    tenant_id TEXT NOT NULL,
+    tenant_id UUID NOT NULL,
     payment_gateway VARCHAR(50) NOT NULL DEFAULT 'razorpay',
     gateway_payment_id VARCHAR(100),
     amount_cents INTEGER NOT NULL,
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_payments_sub ON subscription_payments(subscription_id);
 CREATE INDEX IF NOT EXISTS idx_subscription_payments_gateway ON subscription_payments(gateway_payment_id);
+CREATE INDEX IF NOT EXISTS idx_subscription_payments_tenant ON subscription_payments(tenant_id);
 
 -- IDEMPOTENCY FIX (pay-primitive + sub_activate double-apply race,
 -- 2026-09-17): the plain index above was NON-unique — nothing in the schema

@@ -65,7 +65,7 @@ $config = [
 const SCHEMA = 'sub_activate_concurrency_test';
 const CONCURRENCY = 15; // matches the discriminating count cited in sub_activate.pgsql's docblock
 const PLATFORM_CODE = 'test_platform';
-const TENANT_ID = 'test-tenant-concurrency';
+const TENANT_ID = '5b1c0f6e-0000-4000-8000-000000000001';
 const PAYMENT_ID = 'test-pay-concurrency-race-001';
 const CHILD_TIMEOUT_SECONDS = 20; // overall watchdog — a real deadlock must FAIL, never hang forever
 

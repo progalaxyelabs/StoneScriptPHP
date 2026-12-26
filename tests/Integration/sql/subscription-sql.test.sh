@@ -9,11 +9,21 @@ docker run -d --rm --name "$C" -e POSTGRES_PASSWORD=x postgres:16-alpine >/dev/n
 trap 'docker stop "$C" >/dev/null 2>&1 || true' EXIT
 for i in $(seq 1 40); do docker exec "$C" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
 sleep 2
-q() { docker exec -i "$C" psql -U postgres -v ON_ERROR_STOP=1 -tA "$@"; }
+# tenant_id columns are uuid (17.7.0): the test names (t_new, t_w1, ...) are mapped to a fixed uuid per name (md5), whole words only.
+U() { printf '%s' "$1" | perl -MDigest::MD5=md5_hex -ne 'my $h=md5_hex($_); print join("-", substr($h,0,8), substr($h,8,4), substr($h,12,4), substr($h,16,4), substr($h,20,12))'; }
+q() {
+  if [ "${1:-}" = -c ]; then
+    local sql; sql=$(printf '%s' "$2" | perl -MDigest::MD5=md5_hex -pe 's/\bt_\w+/my $h=md5_hex($&); join("-", substr($h,0,8), substr($h,8,4), substr($h,12,4), substr($h,16,4), substr($h,20,12))/ge')
+    shift 2
+    docker exec -i "$C" psql -U postgres -v ON_ERROR_STOP=1 -tA -c "$sql" "$@"
+  else
+    docker exec -i "$C" psql -U postgres -v ON_ERROR_STOP=1 -tA "$@"
+  fi
+}
 # Upgrade order of an existing install, as the gateway deploys it: the OLD tables exist, then
 # functions are deployed BEFORE the new table, then the new table (sub_013) is created.
 for f in tables/sub_010_subscription_plans.pgsql tables/sub_011_subscriptions.pgsql tables/sub_012_subscription_payments.pgsql \
-         functions/sub_get_status.pgsql functions/sub_activate.pgsql functions/sub_get_plan.pgsql \
+         functions/sub_tenant_uuid.pgsql functions/sub_get_status.pgsql functions/sub_activate.pgsql functions/sub_get_plan.pgsql \
          functions/sub_record_order.pgsql functions/sub_apply_order_payment.pgsql functions/sub_reverse_order_payment.pgsql \
          tables/sub_013_subscription_orders.pgsql; do
   q < "$S/$f" >/dev/null
@@ -61,7 +71,7 @@ check "sub_activate records the plan currency"        "$(q -c "SELECT currency F
 
 # --- sub_record_order
 check "record order for a priced plan"                "$(q -c "SELECT sub_record_order('p','t_new','pro','order_1',499900,'inr')->>'currency'")" INR
-check "re-recording the same order is idempotent"     "$(q -c "SELECT sub_record_order('p','t_new','pro','order_1',499900,'INR')->>'tenant_id'")" t_new
+check "re-recording the same order is idempotent"     "$(q -c "SELECT sub_record_order('p','t_new','pro','order_1',499900,'INR')->>'tenant_id'")" "$(U t_new)"
 raises "re-recording an order id for another tenant raises" "SELECT sub_record_order('p','t_other','pro','order_1',499900,'INR')" "already recorded"
 raises "order amount must equal the plan price"       "SELECT sub_record_order('p','t_new','pro','order_x',100,'INR')" "costs"
 raises "order currency must equal the plan currency"  "SELECT sub_record_order('p','t_new','pro','order_x',499900,'USD')" "costs"
@@ -227,4 +237,67 @@ check "O2: ...order amount fully reversed"             "$(q -c "SELECT amount_re
 order t_o2n o_o2n p_o2n
 check "O2: lost dispute with no amount is still full"  "$(res p_o2n chargeback NULL)" reversed
 check "O2: ...access gone"                             "$(active t_o2n)" false
+
+# 17.7.0: tenant_id is uuid. A malformed id finds nothing on a read and is refused on a write (never stored as a guess).
+check "tenant_id columns are uuid"                     "$(q -c "SELECT string_agg(data_type, ',') FROM information_schema.columns WHERE column_name='tenant_id' AND table_name IN ('subscriptions','subscription_payments','subscription_orders')")" uuid,uuid,uuid
+check "sub_get_status of a non-uuid id finds nothing"  "$(q -c "SELECT COALESCE(sub_get_status('not-a-uuid')::text,'<null>')")" '<null>'
+raises "sub_activate with a non-uuid tenant id is refused" "SELECT sub_activate('p','not-a-uuid','pro',30)" "tenant_id not-a-uuid is not a uuid"
+raises "sub_record_order with a non-uuid tenant id is refused" "SELECT sub_record_order('p','not-a-uuid','pro','order_bad',499900,'INR')" "tenant_id not-a-uuid is not a uuid"
+check "sub_tenant_uuid folds upper case"               "$(q -c "SELECT sub_tenant_uuid('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA')")" aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+# --- Real upgrade from 17.6.x: OLD TEXT tables with rows -> new functions (must work on TEXT) -> migration -> types, FKs, orphan,
+# non-uuid refusal, re-run. Each scenario has its own database. The gateway's change-column-type wrapper is reproduced verbatim.
+GWFN="CREATE OR REPLACE FUNCTION _stonescriptdb_gateway_change_column_type(p_table_name TEXT, p_column_name TEXT, p_new_type TEXT, p_migration_function TEXT) RETURNS void AS \$\$ BEGIN EXECUTE format('SELECT %I(%L, %L, %L)', p_migration_function, p_table_name, p_column_name, p_new_type); END; \$\$ LANGUAGE plpgsql;"
+MIG="$S/migrations/20261226_090000_sub_tenant_id_uuid.pgsql"
+FUNCS="functions/sub_tenant_uuid.pgsql functions/sub_get_status.pgsql functions/sub_activate.pgsql functions/sub_get_plan.pgsql functions/sub_record_order.pgsql functions/sub_apply_order_payment.pgsql functions/sub_reverse_order_payment.pgsql"
+old_db() {  # $1 = database: old (17.6.x) TEXT tables + gateway wrapper
+  q -c "CREATE DATABASE $1" >/dev/null
+  q -d "$1" -c "$GWFN" >/dev/null
+  for f in tables/sub_010_subscription_plans.pgsql tables/sub_011_subscriptions.pgsql tables/sub_012_subscription_payments.pgsql tables/sub_013_subscription_orders.pgsql; do
+    perl -pe 's/tenant_id UUID/tenant_id TEXT/' "$S/$f" | q -d "$1" >/dev/null
+  done
+}
+types() { q -d "$1" -c "SELECT string_agg(table_name||':'||data_type, ',' ORDER BY table_name) FROM information_schema.columns WHERE column_name='tenant_id' AND table_name IN ('subscriptions','subscription_payments','subscription_orders')"; }
+A=aaaaaaaa-0000-0000-0000-000000000001; B=bbbbbbbb-0000-0000-0000-000000000002
+
+old_db upg
+check "upgrade: the old tables are TEXT"               "$(types upg)" "subscription_orders:text,subscription_payments:text,subscriptions:text"
+q -d upg -c "INSERT INTO subscriptions(platform_code,tenant_id,plan_code,status,expires_at) VALUES ('p','$A','pro','active',NOW()+interval '10 days'),('p','$B','pro','active',NOW()+interval '10 days');
+  INSERT INTO subscription_payments(subscription_id,platform_code,tenant_id,amount_cents,gateway_payment_id) SELECT id,'p',tenant_id,100,'pay_a' FROM subscriptions WHERE tenant_id='$A';
+  INSERT INTO subscription_plans(platform_code,plan_code,display_name,amount_cents,currency,duration_days) VALUES ('p','pro','Pro',499900,'INR',365);
+  INSERT INTO subscription_orders(platform_code,tenant_id,plan_code,gateway_order_id,amount_cents,currency,duration_days) VALUES ('p','$A','pro','o_up',499900,'INR',365);" >/dev/null
+for f in $FUNCS; do q -d upg < "$S/$f" >/dev/null; done
+check "upgrade: new functions read a TEXT column"      "$(q -d upg -c "SELECT sub_get_status('$A')->>'is_active'")" true
+check "upgrade: ...sub_activate extends on TEXT"       "$(q -d upg -c "SELECT (sub_activate('p','$A','pro',30)->>'plan_code')")" pro
+check "upgrade: ...sub_activate creates on TEXT"       "$(q -d upg -c "SELECT (sub_activate('p','cccccccc-0000-0000-0000-000000000003','pro',30)->>'plan_code')")" pro
+check "upgrade: ...sub_record_order is idempotent on TEXT" "$(q -d upg -c "SELECT sub_record_order('p','$A','pro','o_up',499900,'INR')->>'order_id'")" o_up
+check "upgrade: ...a non-uuid id still reads nothing"  "$(q -d upg -c "SELECT COALESCE(sub_get_status('nope')::text,'<null>')")" '<null>'
+q -d upg -c "CREATE TABLE tenants (uuid UUID PRIMARY KEY); INSERT INTO tenants VALUES ('$A'),('cccccccc-0000-0000-0000-000000000003');" >/dev/null
+out=$(q -d upg < "$MIG" 2>&1)
+check "upgrade: all three columns are uuid"            "$(types upg)" "subscription_orders:uuid,subscription_payments:uuid,subscriptions:uuid"
+check "upgrade: tenant_id values kept"                 "$(q -d upg -c "SELECT count(*) FROM subscriptions WHERE tenant_id IN ('$A','$B')")" 2
+check "upgrade: three foreign keys to tenants(uuid)"   "$(q -d upg -c "SELECT count(*) FROM pg_constraint WHERE contype='f' AND confrelid='tenants'::regclass AND conrelid IN ('subscriptions'::regclass,'subscription_payments'::regclass,'subscription_orders'::regclass)")" 3
+check "upgrade: ON DELETE NO ACTION (never cascade)"   "$(q -d upg -c "SELECT string_agg(DISTINCT confdeltype::text, ',') FROM pg_constraint WHERE confrelid='tenants'::regclass")" a
+check "upgrade: subscriptions key stays NOT VALID (orphan)" "$(q -d upg -c "SELECT convalidated FROM pg_constraint WHERE conname='subscriptions_tenant_fk'")" f
+check "upgrade: ...payments and orders keys validated" "$(q -d upg -c "SELECT string_agg(convalidated::text, ',' ORDER BY conname) FROM pg_constraint WHERE conname IN ('subscription_payments_tenant_fk','subscription_orders_tenant_fk')")" true,true
+case "$out" in *"subscriptions has 1 row(s) whose tenant no longer exists"*) echo "ok - upgrade: the orphan is reported";; *) echo "FAIL: upgrade: orphan not reported ($out)"; fail=1;; esac
+check "upgrade: the orphan row is untouched"           "$(q -d upg -c "SELECT count(*) FROM subscriptions WHERE tenant_id='$B'")" 1
+check "upgrade: tenant_id indexes exist"               "$(q -d upg -c "SELECT count(*) FROM pg_indexes WHERE indexname IN ('idx_subscriptions_tenant','idx_subscription_payments_tenant','idx_subscription_orders_tenant_id')")" 3
+check "upgrade: functions work on the UUID column"     "$(q -d upg -c "SELECT sub_get_status('$A')->>'is_active'")" true
+check "upgrade: re-run is a no-op"                     "$(q -d upg < "$MIG" >/dev/null 2>&1; echo $?; types upg)" "0
+subscription_orders:uuid,subscription_payments:uuid,subscriptions:uuid"
+check "upgrade: a new row of a missing tenant is refused (key checks new rows)" "$(q -d upg -c "INSERT INTO subscriptions(platform_code,tenant_id,expires_at) VALUES ('p','dddddddd-0000-0000-0000-000000000004',NOW())" 2>&1 | grep -c 'violates foreign key')" 1
+q -d upg -c "DELETE FROM subscriptions WHERE tenant_id='$B'" >/dev/null
+q -d upg < "$MIG" >/dev/null 2>&1
+check "upgrade: once the orphan is gone the key validates" "$(q -d upg -c "SELECT convalidated FROM pg_constraint WHERE conname='subscriptions_tenant_fk'")" t
+
+old_db bad
+q -d bad -c "INSERT INTO subscriptions(platform_code,tenant_id,expires_at) VALUES ('p','not-a-uuid',NOW()),('p','$A',NOW())" >/dev/null
+out=$(q -d bad < "$MIG" 2>&1 || true)
+case "$out" in *"subscriptions.tenant_id has 1 value(s) that are not a uuid"*"SELECT id, tenant_id FROM subscriptions WHERE tenant_id !~*"*) echo "ok - non-uuid: refused with the count and the finding query";; *) echo "FAIL: non-uuid not refused clearly ($out)"; fail=1;; esac
+check "non-uuid: nothing changed"                      "$(types bad | tr ',' '\n' | grep -c ':text')" 3
+check "non-uuid: rows kept"                            "$(q -d bad -c "SELECT count(*) FROM subscriptions")" 2
+
+# a fresh database (tables not there when the migration runs, created UUID by table sync afterwards): the migration is a no-op
+q -c "CREATE DATABASE fresh" >/dev/null; q -d fresh -c "$GWFN" >/dev/null
+check "fresh: the migration runs on an empty database" "$(q -d fresh < "$MIG" >/dev/null 2>&1; echo $?)" 0
 exit $fail
