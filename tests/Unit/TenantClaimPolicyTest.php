@@ -51,6 +51,7 @@ class TenantClaimPolicyTest extends TestCase
     protected function tearDown(): void
     {
         TenantClaimPolicy::configure(null);
+        TenantClaimPolicy::resetAcceptedPlatformCodes();
         AuthContext::clear();
         unset($_SERVER['HTTP_AUTHORIZATION']);
     }
@@ -93,13 +94,15 @@ class TenantClaimPolicyTest extends TestCase
 
     public function test_auth_service_token_naming_a_tenant_verifies_without_it(): void
     {
-        foreach (['platform-a', 'another-platform'] as $pc) {
-            $token = $this->mint($this->authKey, self::AUTH, ['tenant_id' => 'victim-tenant', 'platform_code' => $pc], 'k1');
-            $claims = $this->verifier->verify($token);
-            $this->assertIsArray($claims, $pc);
-            $this->assertArrayNotHasKey('tenant_id', $claims, $pc);
-            $this->assertNull((new NoTenantStrategy())->resolveTenantId([], \StoneScriptPHP\Auth\AuthenticatedUser::fromPayload($claims)));
-        }
+        $token = $this->mint($this->authKey, self::AUTH, ['tenant_id' => 'victim-tenant', 'platform_code' => 'platform-a'], 'k1');
+        $claims = $this->verifier->verify($token);
+        $this->assertIsArray($claims);
+        $this->assertArrayNotHasKey('tenant_id', $claims);
+        $this->assertNull((new NoTenantStrategy())->resolveTenantId([], \StoneScriptPHP\Auth\AuthenticatedUser::fromPayload($claims)));
+        // a token of another platform is refused outright, not merely stripped
+        $this->assertNull($this->verifier->verify(
+            $this->mint($this->authKey, self::AUTH, ['tenant_id' => 'victim-tenant', 'platform_code' => 'another-platform'], 'k1')
+        ));
     }
 
     public function test_local_token_keeps_tenant_for_own_platform_only(): void
@@ -107,8 +110,7 @@ class TenantClaimPolicyTest extends TestCase
         $own = $this->verifier->verify($this->mint($this->localKey, self::LOCAL, ['tenant_id' => 't-1', 'platform_code' => 'platform-a']));
         $this->assertSame('t-1', $own['tenant_id']);
         $other = $this->verifier->verify($this->mint($this->localKey, self::LOCAL, ['tenant_id' => 't-1', 'platform_code' => 'platform-b']));
-        $this->assertIsArray($other);
-        $this->assertArrayNotHasKey('tenant_id', $other);
+        $this->assertNull($other, 'a token naming another platform is refused');
     }
 
     // ── middlewares: the tenant never reaches AuthContext / jwt_claims ───────
@@ -118,7 +120,7 @@ class TenantClaimPolicyTest extends TestCase
         $mw = new AccessTokenMiddleware($this->verifier);
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $this->mint($this->authKey, self::AUTH, [
             'type' => TokenClaims::TYPE_ACCESS, 'purpose' => TokenClaims::PURPOSE_AUTHENTICATION,
-            'tenant_id' => 'victim-tenant', 'platform_code' => 'other-platform',
+            'tenant_id' => 'victim-tenant', 'platform_code' => 'platform-a',
         ], 'k1');
         $received = null;
         $mw->handle(['route' => ['access' => RouteAccess::AUTHENTICATION, 'token_type' => RouteAccess::TOKEN_ACCESS]],
@@ -128,7 +130,7 @@ class TenantClaimPolicyTest extends TestCase
         $this->assertNull(AuthContext::getUser()?->tenant_id);
     }
 
-    public function test_jwt_auth_middleware_drops_tenant_of_another_platforms_token(): void
+    public function test_jwt_auth_middleware_refuses_another_platforms_token(): void
     {
         $handler = new class implements JwtHandlerInterface {
             public function generateToken(array $payload, int $expiryDays = 30): string { return ''; }
@@ -139,11 +141,51 @@ class TenantClaimPolicyTest extends TestCase
         };
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
         $received = null;
-        (new JwtAuthMiddleware($handler))->handle(['route' => ['is_public' => false]],
+        $res = (new JwtAuthMiddleware($handler))->handle(['route' => ['is_public' => false]],
             function ($req) use (&$received) { $received = $req; return null; });
-        $this->assertIsArray($received);
-        $this->assertArrayNotHasKey('tenant_id', $received['jwt_claims']);
-        $this->assertNull(AuthContext::getUser()?->tenant_id);
+        $this->assertNull($received);
+        $this->assertSame(401, $res->httpStatusCode);
+        $this->assertNull(AuthContext::getUser());
+    }
+
+    private function jwtMiddlewareFor(string $platformCode): JwtAuthMiddleware
+    {
+        $handler = new class ($platformCode) implements JwtHandlerInterface {
+            public function __construct(private string $code) {}
+            public function generateToken(array $payload, int $expiryDays = 30): string { return ''; }
+            public function verifyToken(string $token): array|false
+            {
+                return ['identity_id' => 'id-1', 'platform_code' => $this->code];
+            }
+        };
+        return new JwtAuthMiddleware($handler);
+    }
+
+    public function test_jwt_auth_middleware_admits_a_code_a_wired_verifier_accepts_and_refuses_unlisted(): void
+    {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
+        new TrustedIssuerVerifier([
+            self::AUTH => ['kind' => 'jwks', 'jwks_url' => 'http://unused.invalid/jwks', 'platform_codes' => ['platform-a-crm']],
+        ]);
+        $passed = false;
+        $this->jwtMiddlewareFor('platform-a-crm')->handle(['route' => ['is_public' => false]],
+            function ($req) use (&$passed) { $passed = true; return null; });
+        $this->assertTrue($passed, 'listed code passes the generic middleware');
+
+        $passed = false;
+        $res = $this->jwtMiddlewareFor('unlisted')->handle(['route' => ['is_public' => false]],
+            function ($req) use (&$passed) { $passed = true; return null; });
+        $this->assertFalse($passed);
+        $this->assertSame(401, $res->httpStatusCode);
+    }
+
+    public function test_jwt_auth_middleware_refuses_a_named_platform_when_no_code_is_configured(): void
+    {
+        TenantClaimPolicy::configure('');
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer x';
+        $res = $this->jwtMiddlewareFor('any-platform')->handle(['route' => ['is_public' => false]],
+            fn($req) => null);
+        $this->assertSame(401, $res->httpStatusCode);
     }
 
     public function test_jwt_auth_middleware_keeps_tenant_of_own_platforms_token(): void

@@ -149,6 +149,10 @@ final class AuthMiddlewareRegistrar
         if (isset($options['jwks_keys'])) {
             $jwks['jwks_keys'] = $options['jwks_keys'];
         }
+        // platform_code claims this API accepts from central auth (default: its own PLATFORM_CODE).
+        if (!empty($options['platform_codes'])) {
+            $jwks['platform_codes'] = $options['platform_codes'];
+        }
 
         return [new AccessTokenMiddleware(new TrustedIssuerVerifier([
             $authIssuer  => $jwks,

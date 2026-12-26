@@ -52,6 +52,12 @@ class ValidateJwtMiddleware implements MiddlewareInterface
             return new ApiResponse('error', 'Unauthorized: Invalid or expired token', null, 401);
         }
 
+        // A token minted for another platform is refused (SECURITY, 401), whatever handler verified it.
+        if (\StoneScriptPHP\Auth\TenantClaimPolicy::namesAnotherPlatform($payload)) {
+            http_response_code(401);
+            return new ApiResponse('error', 'Unauthorized: token was issued for another platform', null, 401);
+        }
+
         // A token naming another platform carries no tenant here (TenantClaimPolicy rule 1). The issuer rule is
         // the verifier's job: only it knows which key accepted the token.
         $payload = \StoneScriptPHP\Auth\TenantClaimPolicy::forPlatform($payload);

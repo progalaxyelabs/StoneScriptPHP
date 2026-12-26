@@ -129,7 +129,7 @@ class TypedAuthForModeRoundTripTest extends TestCase
     private function identityToken(array $override = []): string
     {
         $claims = array_merge([
-            'iss' => self::AUTH_ISSUER, 'sub' => 'u1', 'identity_id' => 'u1',
+            'iss' => self::AUTH_ISSUER, 'sub' => 'u1', 'identity_id' => 'u1', 'platform_code' => 'testapp',
             'iat' => time(), 'exp' => time() + 600, 'type' => 'access', 'purpose' => 'authentication',
         ], $override);
         return JWT::encode($claims, $this->authKey, 'RS256', 'auth-1');
@@ -184,6 +184,23 @@ class TypedAuthForModeRoundTripTest extends TestCase
     {
         $this->assertAccepted($this->call('external', $this->exchangeToken()));
         $this->assertAccepted($this->call('hybrid', $this->exchangeToken()));
+    }
+
+    public function test_external_refuses_an_identity_token_of_another_platform_unless_listed(): void
+    {
+        $foreign = $this->identityToken(['platform_code' => 'other-app']);
+        $this->assertRejected(401, $this->call('external', $foreign, 'authentication'));
+        $this->assertRejected(401, $this->call('hybrid', $foreign, 'authentication'));
+        $this->assertRejected(401, $this->call('external', $this->identityToken(['platform_code' => '']), 'authentication'));
+
+        $listed = AuthMiddlewareRegistrar::forMode('external', $this->env(), [
+            'jwks_keys' => ['auth-1' => new Key($this->authPublicPem, 'RS256')],
+            'platform_codes' => ['testapp', 'other-app'],
+        ]);
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $foreign;
+        $res = $listed[0]->handle(['route' => ['access' => 'authentication', 'token_type' => 'access', 'is_public' => false]],
+            static fn(array $r): ApiResponse => new ApiResponse('ok', 'handler reached'));
+        $this->assertAccepted($res);
     }
 
     public function test_external_exchange_token_is_not_an_authentication_token(): void

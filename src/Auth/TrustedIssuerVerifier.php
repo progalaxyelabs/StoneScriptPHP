@@ -46,6 +46,8 @@ use Firebase\JWT\Key;
  *         'jwks_url'  => 'https://auth.example.com/auth/jwks',
  *         'audience'  => 'my-api',
  *         'cache_ttl' => 3600,
+ *         // platform_code claims this API accepts from this issuer (default: this API's PLATFORM_CODE).
+ *         'platform_codes' => ['my-platform', 'my-platform-crm'],
  *         // Alternatively, for pinned/offline keys:
  *         // 'jwks_keys' => Firebase\JWT\JWK::parseKeySet($jwksArray),
  *     ],
@@ -68,6 +70,11 @@ class TrustedIssuerVerifier
 
     private ?MultiAuthJwtValidator $jwksValidator = null;
 
+    /** Why the last verify call returned null because of the platform binding ('' otherwise). */
+    private string $lastRejection = '';
+
+    public const REJECT_PLATFORM = 'platform_mismatch';
+
     /**
      * @param array<string, array<string, mixed>> $issuers issuer => verification config
      * @param string|null $jwksCacheDir Cache dir passed through to the JWKS validator
@@ -86,6 +93,13 @@ class TrustedIssuerVerifier
             if (!is_string($issuer) || $issuer === '') {
                 throw new \InvalidArgumentException('Trusted-issuer keys must be non-empty issuer strings.');
             }
+            $codes = $entry['platform_codes'] ?? null;
+            if ($codes !== null && (!is_array($codes) || $codes === []
+                || array_filter($codes, fn($c) => !is_string($c) || trim($c) === '') !== [])) {
+                throw new \InvalidArgumentException(
+                    "Trusted issuer '$issuer': 'platform_codes' must be a non-empty list of non-empty platform code strings."
+                );
+            }
             $kind = $entry['kind'] ?? null;
             if (!in_array($kind, ['local', 'jwks'], true)) {
                 throw new \InvalidArgumentException(
@@ -95,6 +109,9 @@ class TrustedIssuerVerifier
             }
         }
 
+        foreach ($issuers as $entry) {
+            TenantClaimPolicy::acceptPlatformCodes($entry['platform_codes'] ?? []);
+        }
         $this->issuers = $issuers;
     }
 
@@ -128,6 +145,7 @@ class TrustedIssuerVerifier
      */
     public function verifyStrict(string $token): ?array
     {
+        $this->lastRejection = '';
         $issuer = $this->peekIssuer($token);
         if ($issuer === null) {
             log_error('TrustedIssuerVerifier: token has no readable iss claim — rejected.');
@@ -184,11 +202,76 @@ class TrustedIssuerVerifier
             }
         }
 
+        // Platform binding (SECURITY): the token must have been minted for THIS platform.
+        if (!$this->platformAdmitted($claims, $entry, $issuer)) {
+            $this->lastRejection = self::REJECT_PLATFORM;
+            return null;
+        }
+
         // Tenant claims (see TenantClaimPolicy): a token accepted through another issuer's JWKS never selects this
         // API's tenant database; a token of the local issuer does, unless it names another platform.
         return $entry['kind'] === 'local'
             ? TenantClaimPolicy::forPlatform($claims)
             : TenantClaimPolicy::forForeignIssuer($claims);
+    }
+
+    /** REJECT_PLATFORM when the last verify call refused a token minted for another platform, else ''. */
+    public function lastRejection(): string
+    {
+        return $this->lastRejection;
+    }
+
+    /**
+     * The platform codes this API accepts in a token's `platform_code` claim for an issuer: the entry's explicit
+     * `platform_codes`, else this server's own PLATFORM_CODE. Empty = this API cannot say which platform it is.
+     *
+     * @param array<string, mixed> $entry
+     * @return list<string>
+     */
+    private function allowedPlatformCodes(array $entry): array
+    {
+        if (!empty($entry['platform_codes'])) {
+            return array_values(array_map(
+                fn($c) => TenantClaimPolicy::normalizePlatformCode($c),
+                $entry['platform_codes']
+            ));
+        }
+        $own = TenantClaimPolicy::platformCode();
+        return $own === '' ? [] : [$own];
+    }
+
+    /**
+     * Platform binding. Central auth signs tokens for EVERY platform with one key, so signature + iss prove nothing
+     * about which platform a token is for. It always stamps `platform_code`; this API accepts only its own code(s)
+     * (entry `platform_codes`, default PLATFORM_CODE).
+     *  - jwks issuer (a token this API did not sign): the claim must be present and allowed; an API with no code to
+     *    compare against accepts nothing from it (fail closed, like PlatformCodeGuard).
+     *  - local issuer (signed with this API's own key): a missing claim is fine (a standalone signer may not stamp
+     *    one); any claim that IS present must be allowed, so with no platform code configured it is refused.
+     *
+     * @param array<string, mixed> $claims
+     * @param array<string, mixed> $entry
+     */
+    private function platformAdmitted(array $claims, array $entry, string $issuer): bool
+    {
+        $allowed = $this->allowedPlatformCodes($entry);
+        $claim = $claims['platform_code'] ?? null;
+        $has = $claim !== null && $claim !== '';
+
+        if ($entry['kind'] === 'local' && !$has) {
+            return true;
+        }
+        if ($has && is_string($claim)) {
+            foreach ($allowed as $code) {
+                if ($code !== '' && hash_equals($code, $claim)) {
+                    return true;
+                }
+            }
+        }
+        $shown = is_string($claim) ? substr($claim, 0, 64) : ($has ? 'non-string' : 'none');
+        log_error("TrustedIssuerVerifier: token for platform_code={$shown} refused by iss '$issuer' (this API accepts: "
+            . ($allowed === [] ? 'none configured' : implode(',', $allowed)) . ').');
+        return false;
     }
 
     /**

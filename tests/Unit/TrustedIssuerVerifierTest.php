@@ -146,11 +146,11 @@ class TrustedIssuerVerifierTest extends TestCase
         // Exercise the jwks branch offline via pinned Firebase Key objects.
         $keys = ['test-kid' => new \Firebase\JWT\Key($this->keyB['pub'], 'RS256')];
         $verifier = new TrustedIssuerVerifier([
-            self::ISSUER_B => ['kind' => 'jwks', 'jwks_keys' => $keys],
+            self::ISSUER_B => ['kind' => 'jwks', 'jwks_keys' => $keys, 'platform_codes' => ['plat-b']],
         ]);
 
         $token = JWT::encode(
-            ['iss' => self::ISSUER_B, 'sub' => 'auth-token-user', 'iat' => time(), 'exp' => time() + 900],
+            ['iss' => self::ISSUER_B, 'sub' => 'auth-token-user', 'platform_code' => 'plat-b', 'iat' => time(), 'exp' => time() + 900],
             $this->keyB['priv'],
             'RS256',
             'test-kid'
