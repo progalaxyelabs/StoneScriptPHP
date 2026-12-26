@@ -212,6 +212,33 @@ class JwtAuthMiddlewareTest extends TestCase
         $this->assertSame('error', $response->status);
     }
 
+    public function test_a_token_that_cannot_be_checked_answers_503_not_401(): void
+    {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer some-token';
+        $handler = new class implements JwtHandlerInterface, \StoneScriptPHP\Auth\StrictTokenVerifier {
+            public function generateToken(array $payload, int $expiryDays = 30): string
+            {
+                return 'fake-token';
+            }
+
+            public function verifyToken(string $token): array|false
+            {
+                return false;
+            }
+
+            public function verifyTokenStrict(string $jwt): array|false
+            {
+                throw new \StoneScriptPHP\Auth\TokenVerifierUnavailableException('auth is down');
+            }
+        };
+
+        foreach ([new JwtAuthMiddleware($handler), new \StoneScriptPHP\Auth\Middleware\ValidateJwtMiddleware($handler)] as $middleware) {
+            $response = $middleware->handle(['route' => ['is_public' => false]], fn($r) => $this->fail('must not pass'));
+            $this->assertSame(503, $response->httpStatusCode);
+            $this->assertSame('token_verifier_unavailable', $response->errorCode);
+        }
+    }
+
     public function test_invalid_token_returns_401_and_does_not_set_claims(): void
     {
         $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer garbage-token';

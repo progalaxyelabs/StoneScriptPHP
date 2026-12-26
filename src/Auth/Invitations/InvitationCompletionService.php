@@ -295,6 +295,14 @@ class InvitationCompletionService
                 $authConfig['audience'] ?? null
             );
         } catch (TokenExchangeException $e) {
+            if ($e->isVerifierUnavailable()) {
+                throw new InvitationException(
+                    'Token verification is temporarily unavailable. Try again shortly.',
+                    InvitationException::VERIFIER_UNAVAILABLE,
+                    503,
+                    $e
+                );
+            }
             throw new InvitationException(
                 'Invalid or expired session',
                 InvitationException::INVALID_AUTH_TOKEN,

@@ -58,23 +58,7 @@ final class DeprecationNotice
      */
     private static function privateStampDir(string $base): ?string
     {
-        $uid = function_exists('posix_geteuid') ? posix_geteuid() : (int) (getmyuid() ?: 0);
-        $dir = rtrim($base, '/') . '/ssp-depr-' . $uid;
-        if (is_link($dir)) {
-            return null;
-        }
-        if (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir)) {
-            return null;
-        }
-        $owner = @fileowner($dir);
-        $perms = @fileperms($dir);
-        if ($owner === false || $perms === false || $owner !== $uid) {
-            return null;
-        }
-        if (($perms & 0077) !== 0 && !@chmod($dir, 0700)) {
-            return null;
-        }
-        return $dir;
+        return PrivateDir::under($base, 'ssp-depr-');
     }
 
     private static function shouldEmitAcrossRequests(string $key): bool

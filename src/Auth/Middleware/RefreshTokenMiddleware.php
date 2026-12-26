@@ -104,6 +104,9 @@ class RefreshTokenMiddleware implements MiddlewareInterface
             if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_PLATFORM) {
                 return $this->deny(401, 'Unauthorized: token was issued for another platform', 'invalid_grant');
             }
+            if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_REVOKED) {
+                return $this->deny(401, 'Unauthorized: this account is turned off', 'invalid_grant');
+            }
             return $this->deny(401, 'Unauthorized: Invalid or expired refresh token', 'invalid_grant');
         }
 

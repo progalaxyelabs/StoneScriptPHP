@@ -76,6 +76,10 @@ class HybridApiTokenJwtHandlerTest extends TestCase
         $this->env->JWT_ACCESS_TOKEN_EXPIRY   = 3600;
         $this->env->JWT_REFRESH_TOKEN_EXPIRY  = 15552000;
 
+        // Nobody is turned off (the handler reads this list for every token it accepts).
+        \StoneScriptPHP\Tests\Support\RevocationFixture::seedEmpty('http://auth.unreachable:9999');
+        \StoneScriptPHP\Tests\Support\RevocationFixture::seedEmpty('http://192.0.2.1:9999');
+
         // Prevent server-side request vars from being absent in CLI.
         $_SERVER['REQUEST_METHOD'] = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         $_SERVER['REQUEST_URI']    = $_SERVER['REQUEST_URI']    ?? '/';
@@ -141,6 +145,27 @@ class HybridApiTokenJwtHandlerTest extends TestCase
         // Standard JWT fields are stripped by RsaJwtHandler::verifyToken()
         $this->assertArrayNotHasKey('iss', $claims);
         $this->assertArrayNotHasKey('exp', $claims);
+    }
+
+    /** The turned-off list decides over this API's own tokens too; an unreadable list never lets one through. */
+    public function test_own_token_of_a_turned_off_identity_is_refused(): void
+    {
+        $token = (new RsaJwtHandler())->generateToken(['identity_id' => 'ID-off', 'tenant_id' => 't1', 'role_id' => 'owner']);
+        $asked = [];
+        $handler = function (?int $cutOff) use (&$asked): HybridApiTokenJwtHandler {
+            $url = 'https://auth-' . bin2hex(random_bytes(4)) . '.example.com';
+            return new HybridApiTokenJwtHandler($url, $url, feedFetcher: function (string $u) use ($cutOff, &$asked): ?string {
+                $asked[] = $u;
+                return $cutOff === null ? null : json_encode(['revoked' => [['identity_id' => 'id-off', 'revoked_before' => $cutOff]]]);
+            });
+        };
+
+        $this->assertFalse($handler(time() + 1)->verifyTokenStrict($token), 'issued before the cut-off');
+        $this->assertStringEndsWith('.example.com/api/auth/revocations', $asked[0]);
+        $this->assertIsArray($handler(time() - 60)->verifyTokenStrict($token), 'issued after the cut-off (turned on again)');
+        $this->assertFalse($handler(null)->verifyToken($token), 'list unreadable');
+        $this->expectException(\StoneScriptPHP\Auth\TokenVerifierUnavailableException::class);
+        $handler(null)->verifyTokenStrict($token);
     }
 
     /**

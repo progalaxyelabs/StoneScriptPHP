@@ -59,6 +59,9 @@ class InvitationException extends \Exception implements \StoneScriptPHP\Exceptio
      */
     public const WRONG_PLATFORM = 'wrong_platform';
 
+    /** The auth service could not be asked about the auth token. Nothing was written; the accept can be retried. */
+    public const VERIFIER_UNAVAILABLE = 'token_verifier_unavailable';
+
     /** The server-to-server create-membership call to auth failed. */
     public const MEMBERSHIP_FAILED = 'invite_membership_failed';
 

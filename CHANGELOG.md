@@ -5,6 +5,32 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.9.0] - 2026-12-27
+
+MINOR, security. A turned-off identity stops working on the API within about 15 seconds (up to 10 minutes while the auth
+service cannot be reached), not at token expiry.
+- Central auth (progalaxyelabs-auth) lists every identity it ever turned off, with a cut-off time, at
+  `GET /api/auth/revocations`. New `IdentityRevocationFeed` reads it (a file copy shared by all workers, 15 s TTL).
+- `TrustedIssuerVerifier` and `HybridApiTokenJwtHandler` (the default for external and hybrid mode) refuse any token,
+  central or tenant, access or refresh, of a listed identity issued at or before the cut-off, and
+  `TokenExchangeService::validateIdentityToken()` refuses it too, so a sign-in token cannot be exchanged for a new
+  platform token. The feed is used for a JWKS URL that ends in `/api/auth/jwks` (or an issuer that sets
+  `revocations_url`); other identity providers and builtin mode have no such list.
+- An unreadable list is never taken as "nobody is revoked": the last good copy serves up to 10 minutes, after that tokens
+  are refused. **Upgrade:** the API must reach the auth service's `/api/auth/revocations` (same host as the JWKS); the
+  auth service must be upgraded first, to a version LATER than 2026.12.27.1 (that one has the list, but a token exchanged
+  in the seconds after a turn-off could outlive it). An auth service that stays down for more than 10 minutes now stops
+  signed-in users too.
+- **Changed:** when a token cannot be checked (keys or list unreadable), protected routes, the token exchange and accepting
+  an invitation answer 503 `token_verifier_unavailable` instead of 401, so clients keep the session and try again.
+- One request at a time asks auth for the list; the others go on with the last good copy. After a failed read auth is
+  asked again only after 5 seconds.
+- **Security:** the cached signing keys (JWKS) and the turned-off list now live in a directory only the API's own OS user
+  can read (`<temp>/ssp-auth-<uid>`, 0700). Before, the key cache had a predictable name in the shared temp dir (and in
+  APCu, which PHP-FPM pools share), so another OS user on the same server could plant signing keys. A `cacheDir` you
+  configure yourself is used as is: make sure only the API's user can write to it. Old `stonescriptphp_jwks_*` files in the
+  temp dir are no longer read and can be deleted.
+
 ## [17.8.0] - 2026-12-26
 
 MINOR. Subscriptions: `tenant_id` of `subscriptions`, `subscription_payments` and `subscription_orders` is UUID (was TEXT),

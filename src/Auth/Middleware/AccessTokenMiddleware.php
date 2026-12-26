@@ -88,10 +88,21 @@ class AccessTokenMiddleware implements MiddlewareInterface
         }
 
         $token = $this->extractToken($authHeader);
-        $claims = $this->verifier->verify($token);
+        try {
+            $claims = $this->verifier->verifyStrict($token);
+        } catch (\StoneScriptPHP\Auth\TokenVerifierUnavailableException $e) {
+            // Infrastructure failure, not a refusal: 503, so clients keep the session and try again.
+            log_error('AccessTokenMiddleware: token verification unavailable: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+            $response = $this->deny(503, 'Token verification is temporarily unavailable. Try again shortly.');
+            $response->errorCode = 'token_verifier_unavailable';
+            return $response;
+        }
         if ($claims === null) {
             if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_PLATFORM) {
                 return $this->deny(401, 'Unauthorized: token was issued for another platform');
+            }
+            if ($this->verifier->lastRejection() === TrustedIssuerVerifier::REJECT_REVOKED) {
+                return $this->deny(401, 'Unauthorized: this account is turned off');
             }
             return $this->deny(401, 'Unauthorized: Invalid or expired token');
         }

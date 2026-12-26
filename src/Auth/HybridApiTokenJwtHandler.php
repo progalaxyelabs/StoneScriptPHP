@@ -60,20 +60,24 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
     private RsaJwtHandler $platformHandler;
     private ?LocalSigningIdentity $identity;
     private JwtHandlerInterface $authServiceHandler;
+    private ?IdentityRevocationFeed $revocations;
 
     /**
      * @param string $authServiceUrl Auth service base URL (used for JWKS fetch — container URL in Docker)
      * @param string $authIssuer     Auth service JWT 'iss' claim (public URL — NOT the container URL)
      * @param string $jwksPath       JWKS endpoint path on the auth service (default: /api/auth/jwks)
      * @param LocalSigningIdentity|null $identity this API's own issuer + keys; null = the process identity / environment
+     * @param (callable(string): ?string)|null $feedFetcher reads the turned-off identity list, replaced in tests
      */
     public function __construct(
         string $authServiceUrl,
         string $authIssuer,
         string $jwksPath = '/api/auth/jwks',
-        ?LocalSigningIdentity $identity = null
+        ?LocalSigningIdentity $identity = null,
+        ?callable $feedFetcher = null
     ) {
         $this->identity = $identity;
+        $this->revocations = IdentityRevocationFeed::forJwksUrl(rtrim($authServiceUrl, '/') . $jwksPath, null, $feedFetcher);
         $this->platformHandler = new RsaJwtHandler($identity);
 
         $validator = new MultiAuthJwtValidator([
@@ -108,11 +112,24 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
 
     /**
      * {@see verifyToken()}, but throws {@see TokenVerifierUnavailableException} when the key or JWKS needed to decide for
-     * THIS token is unavailable (a token of this platform's own issuer needs the local key; any other needs the JWKS).
+     * THIS token is unavailable (a token of this platform's own issuer needs the local key; any other needs the JWKS),
+     * or the auth service's turned-off identity list. A token of a turned-off identity is refused, whoever signed it.
      *
      * @throws TokenVerifierUnavailableException
      */
     public function verifyTokenStrict(string $jwt): array|false
+    {
+        $claims = $this->verifySignature($jwt);
+        // The handlers strip standard claims (iat, sub), so read them from the token, whose signature is proven now.
+        if ($claims !== false && $this->revocations !== null && $this->revocations->refuses($this->peekPayload($jwt) ?? [])) {
+            log_error('HybridApiTokenJwtHandler: the identity of this token was turned off; token refused.');
+            return false;
+        }
+        return $claims;
+    }
+
+    /** @throws TokenVerifierUnavailableException */
+    private function verifySignature(string $jwt): array|false
     {
         // Attempt platform RSA validation first (API tokens).
         // RsaJwtHandler::verifyToken() returns false on any failure — never throws.
@@ -185,17 +202,22 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
      */
     private function peekIssuer(string $jwt): ?string
     {
+        $iss = $this->peekPayload($jwt)['iss'] ?? null;
+        return (is_string($iss) && $iss !== '') ? $iss : null;
+    }
+
+    /** @return array<string, mixed>|null the claims as sent, NOT verified here */
+    private function peekPayload(string $jwt): ?array
+    {
         $parts = explode('.', $jwt);
         if (count($parts) !== 3) {
             return null;
         }
         try {
-            $payload = \Firebase\JWT\JWT::jsonDecode(\Firebase\JWT\JWT::urlsafeB64Decode($parts[1]));
+            return (array) \Firebase\JWT\JWT::jsonDecode(\Firebase\JWT\JWT::urlsafeB64Decode($parts[1]));
         } catch (\Throwable $e) {
             return null;
         }
-        $iss = $payload->iss ?? null;
-        return (is_string($iss) && $iss !== '') ? $iss : null;
     }
 
     /**

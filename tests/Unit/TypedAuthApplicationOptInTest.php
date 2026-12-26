@@ -19,6 +19,7 @@ final class TypedAuthApplicationOptInTest extends TestCase
         openssl_pkey_export($key, $pem);
         file_put_contents($this->dir . '/private.pem', $pem);
         file_put_contents($this->dir . '/public.pem', openssl_pkey_get_details($key)['key']);
+        \StoneScriptPHP\Tests\Support\RevocationFixture::seedEmpty('http://127.0.0.1:9');
     }
 
     protected function tearDown(): void
