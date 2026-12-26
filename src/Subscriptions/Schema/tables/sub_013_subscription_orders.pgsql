@@ -26,7 +26,7 @@
 CREATE TABLE IF NOT EXISTS subscription_orders (
     id SERIAL PRIMARY KEY,
     platform_code VARCHAR(50) NOT NULL,
-    tenant_id TEXT NOT NULL,
+    tenant_id UUID NOT NULL,
     plan_code VARCHAR(50) NOT NULL,
     payment_gateway VARCHAR(50) NOT NULL DEFAULT 'razorpay',
     gateway_order_id VARCHAR(100) NOT NULL,
@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS subscription_orders (
     UNIQUE(platform_code, gateway_order_id)
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_orders_tenant ON subscription_orders(platform_code, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_subscription_orders_tenant_id ON subscription_orders(tenant_id);
 
 -- One gateway payment pays at most one order.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subscription_orders_payment

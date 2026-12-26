@@ -59,7 +59,7 @@ use StoneScriptPHP\Binding\TypedArray;
  *
  * Schema installation:
  *   Copy (or symlink) the SQL files returned by getSchemaFiles() into your
- *   platform's src/postgresql/main/postgresql/tables/ and functions/ directories,
+ *   platform's src/postgresql/main/postgresql/tables/, functions/ and migrations/ directories,
  *   then run `php stone migrate up`.
  *
  * @package StoneScriptPHP\Subscriptions
@@ -278,10 +278,10 @@ class SubscriptionRoutes
      * Get absolute paths to the SQL schema files bundled with this module.
      *
      * Platforms that opt into the subscription module should copy (or symlink) these
-     * files into their own postgresql/main/postgresql/tables/ and functions/ directories,
-     * then run `php stone migrate up`.
+     * files into their own postgresql/main/postgresql/tables/, functions/ and migrations/
+     * directories, then run `php stone migrate up`.
      *
-     * @return array{tables: TypedArray<string>, functions: TypedArray<string>} Grouped by type
+     * @return array{tables: TypedArray<string>, functions: TypedArray<string>, migrations: TypedArray<string>} Grouped by type
      */
     public static function getSchemaFiles(): array
     {
@@ -295,6 +295,7 @@ class SubscriptionRoutes
                 $schemaDir . '/tables/sub_013_subscription_orders.pgsql',
             ]),
             'functions' => new TypedArray('string', [
+                $schemaDir . '/functions/sub_tenant_uuid.pgsql',
                 $schemaDir . '/functions/sub_get_status.pgsql',
                 $schemaDir . '/functions/sub_activate.pgsql',
                 $schemaDir . '/functions/sub_list_plans.pgsql',
@@ -303,6 +304,9 @@ class SubscriptionRoutes
                 $schemaDir . '/functions/sub_record_order.pgsql',
                 $schemaDir . '/functions/sub_apply_order_payment.pgsql',
                 $schemaDir . '/functions/sub_reverse_order_payment.pgsql',
+            ]),
+            'migrations' => new TypedArray('string', [
+                $schemaDir . '/migrations/20261226_090000_sub_tenant_id_uuid.pgsql',
             ]),
         ];
     }

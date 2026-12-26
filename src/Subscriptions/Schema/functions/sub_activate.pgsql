@@ -124,14 +124,19 @@ DECLARE
     v_new_expires TIMESTAMPTZ;
     v_payment_id INTEGER;
     v_already_applied BOOLEAN := false;
-    v_existing_tenant_id TEXT;
+    v_existing_tenant_id UUID;
+    v_tid UUID := sub_tenant_uuid(p_tenant_id);
 BEGIN
+    IF v_tid IS NULL THEN
+        RAISE EXCEPTION 'sub_activate: tenant_id % is not a uuid', p_tenant_id;
+    END IF;
+
     -- Ensure a subscription row exists (idempotent — a re-run/race here is
     -- always a harmless no-op, guarded by subscriptions' own
     -- UNIQUE(platform_code, tenant_id)). Replaces the old broken 3-arg
     -- `PERFORM sub_get_status(...)` call (defect #1 above).
     INSERT INTO subscriptions (platform_code, tenant_id, plan_code, status, expires_at, owner_email)
-    VALUES (p_platform_code, p_tenant_id, 'trial', 'trial', NOW(), NULLIF(p_payer_email, ''))
+    VALUES (p_platform_code, v_tid, 'trial', 'trial', NOW(), NULLIF(p_payer_email, ''))
     ON CONFLICT (platform_code, tenant_id) DO NOTHING;
 
     -- Lock the subscription row BEFORE deciding the new expiry — serializes
@@ -140,7 +145,7 @@ BEGIN
     SELECT * INTO v_sub
     FROM subscriptions
     WHERE platform_code = p_platform_code
-      AND tenant_id = p_tenant_id
+      AND tenant_id::text = v_tid::text
     FOR UPDATE;
 
     -- Defensive guard, not a READ COMMITTED requirement: under READ
@@ -174,7 +179,7 @@ BEGIN
             payer_email, payer_phone, payment_method,
             status, raw_payload
         ) VALUES (
-            v_sub.id, p_platform_code, p_tenant_id,
+            v_sub.id, p_platform_code, v_tid,
             'razorpay', p_payment_id, p_amount_cents,
             -- The plan's own currency (was the literal 'INR').
             COALESCE((SELECT sp.currency FROM subscription_plans sp
@@ -205,7 +210,7 @@ BEGIN
             -- across tenants). Silently returning "already_applied: true"
             -- here would extend the WRONG tenant's silence about a payment
             -- that isn't theirs — fail loud instead.
-            IF v_existing_tenant_id IS DISTINCT FROM p_tenant_id THEN
+            IF v_existing_tenant_id IS DISTINCT FROM v_tid THEN
                 RAISE EXCEPTION 'sub_activate: gateway_payment_id % for platform_code % belongs to tenant_id %, not the requested tenant_id % — refusing to report already_applied for a payment that is not this tenant''s', p_payment_id, p_platform_code, v_existing_tenant_id, p_tenant_id;
             END IF;
 
@@ -241,7 +246,7 @@ BEGIN
             period_end = LEAST(period_end, NOW()),
             updated_at = NOW()
         WHERE platform_code = p_platform_code
-          AND tenant_id = p_tenant_id
+          AND tenant_id::text = v_tid::text
           AND status = 'paid'
           AND period_end > NOW();
     END IF;

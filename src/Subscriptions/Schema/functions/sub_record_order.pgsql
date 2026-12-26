@@ -29,8 +29,12 @@ AS $$
 DECLARE
     v_plan RECORD;
     v_order RECORD;
+    v_tid UUID := sub_tenant_uuid(p_tenant_id);
     v_currency VARCHAR := UPPER(TRIM(COALESCE(p_currency, '')));
 BEGIN
+    IF v_tid IS NULL THEN
+        RAISE EXCEPTION 'sub_record_order: tenant_id % is not a uuid', p_tenant_id;
+    END IF;
     IF COALESCE(p_platform_code, '') = '' OR COALESCE(p_tenant_id, '') = ''
        OR COALESCE(p_plan_code, '') = '' OR COALESCE(p_gateway_order_id, '') = '' THEN
         RAISE EXCEPTION 'sub_record_order: platform_code, tenant_id, plan_code and gateway_order_id are required';
@@ -55,7 +59,7 @@ BEGIN
         platform_code, tenant_id, plan_code, gateway_order_id,
         amount_cents, currency, duration_days, status
     ) VALUES (
-        p_platform_code, p_tenant_id, p_plan_code, p_gateway_order_id,
+        p_platform_code, v_tid, p_plan_code, p_gateway_order_id,
         v_plan.amount_cents, v_plan.currency, v_plan.duration_days, 'created'
     )
     ON CONFLICT (platform_code, gateway_order_id) DO NOTHING;
@@ -64,7 +68,7 @@ BEGIN
     FROM subscription_orders
     WHERE platform_code = p_platform_code AND gateway_order_id = p_gateway_order_id;
 
-    IF v_order.tenant_id IS DISTINCT FROM p_tenant_id
+    IF v_order.tenant_id::text IS DISTINCT FROM v_tid::text
        OR v_order.plan_code IS DISTINCT FROM p_plan_code
        OR v_order.amount_cents IS DISTINCT FROM p_amount_cents
        OR v_order.currency IS DISTINCT FROM v_currency THEN

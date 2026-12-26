@@ -5,6 +5,28 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.8.0] - 2026-12-26
+
+MINOR. Subscriptions: `tenant_id` of `subscriptions`, `subscription_payments` and `subscription_orders` is UUID (was TEXT),
+so a platform can put a real foreign key from it to its tenants table and the gateway's tenant removal takes the
+subscription rows with the tenant (a TEXT column could not have the key; every removal left the row behind).
+- The framework ships the upgrade: `Schema/migrations/20261226_090000_sub_tenant_id_uuid.pgsql` (staged by
+  `sync-vendor-schema`). It retypes the three columns through `_stonescriptdb_gateway_change_column_type`
+  (`lock_timeout` 5s, `USING tenant_id::uuid`), adds `tenant_id` indexes, and adds `<table>_tenant_fk` ->
+  `tenants(uuid)` `ON DELETE NO ACTION NOT VALID` (never CASCADE). A table with orphans stays NOT VALID and the count is
+  reported; it is validated when there are none. Re-runnable: an already-uuid column, an existing key and a missing
+  `tenants` table are skipped. A value that is not a uuid stops the migration with the count and the query that finds
+  the rows; nothing is rewritten or deleted. A table created by table sync is UUID from
+  its declaration. `SubscriptionRoutes::getSchemaFiles()` now also lists `sub_tenant_uuid` and the migration: an app that
+  copies those files by hand must copy both.
+- The functions work on both the old TEXT and the new UUID column (`tenant_id::text` comparisons), so the functions-first
+  deploy order leaves no window where a subscription check throws.
+- New function `sub_tenant_uuid(text)`: uuid or NULL. `sub_get_status` of a non-uuid id finds nothing; `sub_activate` /
+  `sub_record_order` raise `tenant_id % is not a uuid`; `POST /subscription/admin/activate` answers 400. Nothing stores
+  a guess. Apps whose tenant ids are not uuids cannot take this release.
+- **Upgrade:** an app whose own SQL compares these columns with a TEXT value (`tenant_id = p_tenant_id::text`) must
+  change those comparisons first; on a uuid column they fail with `operator does not exist: uuid = text`.
+
 ## [17.7.1] - 2026-12-26
 
 PATCH. Follow-ups to the 17.5.4 data download review. Integrators: run `php stone tenant-export:preview` again; the

@@ -78,10 +78,10 @@ echo "[2/3] Activating tenant-A then tenant-B, both with p_payment_id = NULL (ad
 $stmt = $db->prepare(
     "SELECT sub_activate(:platform, :tenant, 'annual', 365, NULL, 'a@example.test', NULL, 0, NULL, NULL) AS result"
 );
-$stmt->execute(['platform' => PLATFORM_CODE, 'tenant' => 'admin-null-tenant-a']);
+$stmt->execute(['platform' => PLATFORM_CODE, 'tenant' => '5b1c0f6e-0000-4000-8000-0000000000a1']);
 $resultA = json_decode($stmt->fetch()['result'], true);
 
-$stmt->execute(['platform' => PLATFORM_CODE, 'tenant' => 'admin-null-tenant-b']);
+$stmt->execute(['platform' => PLATFORM_CODE, 'tenant' => '5b1c0f6e-0000-4000-8000-0000000000b2']);
 $resultB = json_decode($stmt->fetch()['result'], true);
 
 echo '  tenant-A: ' . json_encode($resultA) . "\n";

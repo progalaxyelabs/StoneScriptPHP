@@ -5,7 +5,7 @@ DECLARE
     v_is_active BOOLEAN;
     v_days_remaining INTEGER;
 BEGIN
-    SELECT * INTO v_sub FROM subscriptions WHERE tenant_id = p_tenant_id;
+    SELECT * INTO v_sub FROM subscriptions WHERE tenant_id::text = sub_tenant_uuid(p_tenant_id)::text;
     IF NOT FOUND THEN RETURN NULL; END IF;
     -- Cancel-at-period-end: a cancelled subscription stays active until expires_at (paid through that date).
     -- Rule: `trial`, `active` and `cancelled` follow expires_at; `suspended`, `refunded` and

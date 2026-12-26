@@ -189,6 +189,19 @@ final class SubscriptionCheckoutTest extends TestCase
             $this->assertFileExists($path);
         }
     }
+
+    public function test_schema_files_list_every_bundled_sql_file(): void
+    {
+        $files = SubscriptionRoutes::getSchemaFiles();
+        $schemaDir = dirname(__DIR__, 2) . '/src/Subscriptions/Schema';
+        foreach (['tables', 'functions', 'migrations'] as $kind) {
+            $shipped = array_map('basename', glob("$schemaDir/$kind/*.pgsql"));
+            $listed = array_map('basename', iterator_to_array($files[$kind]));
+            sort($shipped);
+            sort($listed);
+            $this->assertSame($shipped, $listed, "getSchemaFiles()['$kind'] must list every file the module ships");
+        }
+    }
 }
 
 final class CheckoutGatewayClient extends GatewayClient
