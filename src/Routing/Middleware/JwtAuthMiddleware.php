@@ -64,7 +64,7 @@ class JwtAuthMiddleware implements MiddlewareInterface
      */
     private function detectUrlPrefix(): ?string
     {
-        $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '';
+        $requestUri = \StoneScriptPHP\Routing\Router::pathOf();
         $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
 
         // If script is /index.php and request is /api/something, prefix is /api
@@ -115,7 +115,7 @@ class JwtAuthMiddleware implements MiddlewareInterface
 
     public function handle(array $request, callable $next): ?ApiResponse
     {
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        $path = \StoneScriptPHP\Routing\Router::pathOf($request);
 
         // Route-level public flag — set by Router::dispatch() pre-match before middleware runs.
         // This is the preferred mechanism: routes declare public/protected at registration time.

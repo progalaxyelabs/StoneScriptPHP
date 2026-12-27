@@ -532,7 +532,7 @@ class Application
     {
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         if (($method === 'GET' || $method === 'HEAD') &&
-            parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) === '/robots.txt') {
+            \StoneScriptPHP\Routing\Router::pathOf() === '/robots.txt') {
             header('Content-Type: text/plain');
             if ($method === 'GET') {
                 echo "User-agent: *\nDisallow: /\n";

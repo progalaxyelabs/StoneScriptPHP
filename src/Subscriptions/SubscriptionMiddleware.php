@@ -424,11 +424,6 @@ class SubscriptionMiddleware implements MiddlewareInterface
     /** Same source as the Router: the dispatched request path, REQUEST_URI as fallback. */
     private function extractPath(array $request): string
     {
-        $path = $request['path'] ?? null;
-        if (is_string($path) && $path !== '') {
-            return $path;
-        }
-        $uri = $_SERVER['REQUEST_URI'] ?? '/';
-        return parse_url($uri, PHP_URL_PATH) ?? '/';
+        return \StoneScriptPHP\Routing\Router::pathOf($request);
     }
 }

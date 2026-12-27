@@ -144,6 +144,23 @@ class RefreshRoute implements IRouteHandler
             return self::refused('Invalid token type');
         }
 
+        // 4b. Turned-off identity, asked of auth now (never the kept copy) and BEFORE the token storage marks the old
+        // token as used: auth unreachable is a 503 and the old token stays usable. A token that names no identity
+        // cannot be checked and is refused (the person signs in again and gets one that can).
+        $signInTime = null;
+        if ($this->jwtHandler instanceof \StoneScriptPHP\Auth\FreshRevocationCheck) {
+            try {
+                if ($this->jwtHandler->refusesFresh($refreshToken)) {
+                    log_info('RefreshRoute: identity turned off or unnamed; refresh refused');
+                    http_response_code(401);
+                    return self::refused('Invalid or expired refresh token');
+                }
+            } catch (\StoneScriptPHP\Auth\TokenVerifierUnavailableException $e) {
+                return self::unavailable($e);
+            }
+            $signInTime = $this->jwtHandler->signInTimeOf($refreshToken);
+        }
+
         // 5. Check token storage (if provided)
         $tokenStorage = AuthRoutes::getTokenStorage();
         if ($tokenStorage !== null) {
@@ -187,17 +204,30 @@ class RefreshRoute implements IRouteHandler
             }
         }
 
+        if ($signInTime !== null) {
+            $accessTokenPayload['auth_time'] = $signInTime;
+        }
         $newAccessToken = $this->jwtHandler->generateToken($accessTokenPayload, $accessTokenExpiry, 'access');
 
         // 8. Generate new refresh token (rotation)
         $refreshTokenExpiry = $env->JWT_REFRESH_TOKEN_EXPIRY ?? 15552000; // 180 days
 
+        // The identity and tenant claims travel with the rotated token (as RefreshTokenIssuer does), so the
+        // next refresh can still be checked against the turned-off identity list.
         $refreshTokenPayload = [
             'user_id' => $userId,
             'sub' => $userId,
             'type' => 'refresh'
         ];
+        foreach ($payload as $key => $value) {
+            if (!in_array($key, ['user_id', 'sub', 'type', 'iat', 'exp', 'iss', 'nbf', 'aud', 'jti', 'purpose'], true)) {
+                $refreshTokenPayload[$key] = $value;
+            }
+        }
 
+        if ($signInTime !== null) {
+            $refreshTokenPayload['auth_time'] = $signInTime; // the original sign-in time, unchanged through every rotation
+        }
         $newRefreshToken = $this->jwtHandler->generateToken($refreshTokenPayload, $refreshTokenExpiry, 'refresh');
 
         // 9. Store new refresh token (if storage provided)

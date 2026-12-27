@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace StoneScriptPHP\Auth\RefreshTokens;
 
+use StoneScriptPHP\Auth\FreshRevocationCheck;
 use StoneScriptPHP\Auth\JwtHandlerInterface;
 use StoneScriptPHP\Auth\RefreshTokenStore;
 use StoneScriptPHP\Auth\TokenClaims;
@@ -187,6 +188,15 @@ final class RefreshTokenIssuer
         if (!TokenClaims::isValidPurpose($purpose)) {
             throw new RefreshRejectedException(RefreshRejectedException::INVALID_TOKEN);
         }
+        // Turned-off identity, asked of auth now, BEFORE the store marks anything as used: an unreachable auth throws
+        // TokenVerifierUnavailableException (a 503 for the caller) and the old token stays usable.
+        $signInTime = null;
+        if ($this->jwt instanceof FreshRevocationCheck) {
+            if ($this->jwt->refusesFresh($refreshToken)) {
+                throw new RefreshRejectedException(RefreshRejectedException::SUBJECT_GONE);
+            }
+            $signInTime = $this->jwt->signInTimeOf($refreshToken);
+        }
         $oldHash = hash('sha256', $refreshToken);
 
         // Gate (before any claims lookup): usable? replay => revoke family.
@@ -212,6 +222,9 @@ final class RefreshTokenIssuer
                 throw new RefreshRejectedException(RefreshRejectedException::SUBJECT_GONE);
             }
             $claims = $fresh;
+        }
+        if ($signInTime !== null) {
+            $claims['auth_time'] = $signInTime; // the original sign-in time travels unchanged through every rotation
         }
 
         $access = $this->sign($claims, $this->accessTtl, TokenClaims::TYPE_ACCESS, $purpose);

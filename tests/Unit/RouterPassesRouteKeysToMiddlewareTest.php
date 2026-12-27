@@ -93,13 +93,13 @@ class RouterPassesRouteKeysToMiddlewareTest extends TestCase
         $r->get('/health', GateProbeRoute::class, [], true);
         $r->get('/api/group/x/{id}', GateProbeRoute::class, [new GroupGateMiddleware()], false, 'group', null, false, null, 'admin');
         foreach (['/api/group/x/1%2f..%2f..%2fhealth', '/api/group/x/1%2F%2e%2e%2fhealth', '/api/group/../health',
-                  '/api/group/%2e%2e/health', '/api/group\\slips'] as $path) {
+                  '/api/group/%2e%2e/health', '/api/group\\slips', '//api//group/slips'] as $path) {
             $this->assertSame(400, $this->call($r, 'GET', $path)->httpStatusCode, $path);
         }
         // Not refused, but they resolve to the group route and hit its gate.
-        $this->assertSame(403, $this->call($r, 'GET', '//api//group/slips')->httpStatusCode);
+        $this->assertSame(403, $this->call($r, 'GET', '/api//group/slips')->httpStatusCode);
         $this->assertSame(403, $this->call($r, 'GET', '/api/%70ayroll/slips')->httpStatusCode);
-        $this->assertSame('ok', $this->call($r, 'GET', '//api//group/slips', ['X-Member' => '1'])->status);
+        $this->assertSame('ok', $this->call($r, 'GET', '/api//group/slips', ['X-Member' => '1'])->status);
         $this->assertSame('ok', $this->call($r, 'GET', '/api/%70ayroll/slips', ['X-Member' => '1'])->status);
     }
 

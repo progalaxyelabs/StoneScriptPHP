@@ -142,7 +142,8 @@ class TokenExchangeService
 
             // Turned-off identity: a sign-in token issued before the turn-off must not buy a new platform token.
             // An unreadable list refuses the token (VERIFIER_UNAVAILABLE below), never "nobody is revoked".
-            if ($this->revocationFeedFor($jwksUrl)?->refuses($claims)) {
+            // The list is read from auth for this call (not the few-seconds copy): the exchange stamps a new issue time.
+            if ($this->revocationFeedFor($jwksUrl)?->refusesFresh($claims)) {
                 throw new TokenExchangeException('This account is turned off', 'ACCOUNT_TURNED_OFF');
             }
 
