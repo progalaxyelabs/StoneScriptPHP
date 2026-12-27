@@ -419,7 +419,7 @@ class Router
     {
         \StoneScriptPHP\Persistence\PersistenceLedger::reset();
         $method = strtoupper($incoming?->method ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-        $path = $incoming?->path ?? parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        $path = $incoming?->path ?? self::requestPath((string) ($_SERVER['REQUEST_URI'] ?? '/'));
         $path = self::canonicalPath((string) $path);
         if ($path === null) {
             // Ambiguous path (encoded slash/backslash or dot segment): a front proxy and this router could
@@ -529,6 +529,19 @@ class Router
         $response = \StoneScriptPHP\Persistence\ResponseGuard::apply($response);
         \StoneScriptPHP\Persistence\PersistenceLedger::reset();
         return $response;
+    }
+
+    /**
+     * The path part of a raw REQUEST_URI. Never runs parse_url on it: `//x/api/y` would be read as host `x` plus
+     * path `/api/y`, while a front proxy (nginx) sees the path `/x/api/y`, so a path rule at the proxy could be
+     * walked around. Only an absolute-form target (`http://host/path`) loses its scheme and host.
+     */
+    public static function requestPath(string $uri): string
+    {
+        $uri = preg_replace('#^[A-Za-z][A-Za-z0-9+.\-]*://[^/?\#]*#', '', $uri) ?? '';
+        $cut = strcspn($uri, '?#');
+        $path = substr($uri, 0, $cut);
+        return $path === '' ? '/' : $path;
     }
 
     /**

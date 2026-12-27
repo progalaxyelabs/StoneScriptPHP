@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3ef3966a9f86290a94a45ca6e6876564",
+    "content-hash": "f02298524d4a160327de962c070541e3",
     "packages": [
         {
             "name": "firebase/php-jwt",

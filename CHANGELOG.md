@@ -5,6 +5,13 @@ All notable changes to StoneScriptPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [18.0.1] - 2026-12-27
+
+Security fix. The Router read the request path with `parse_url`, so a raw `//x/api/y` was taken as host `x` plus path `/api/y`,
+while a front proxy sees the path `/x/api/y`. A path rule at the proxy (an IP fence on `/api/...`) could be walked around.
+- New `Router::requestPath($uri)` (no host parsing; only an absolute-form `http://host/path` loses its scheme and host). `dispatch()`
+  and `RateLimitMiddleware` use it. `//x/api/y` now routes as `/x/api/y` (404).
+
 ## [18.0.0] - 2026-12-27
 
 MAJOR. An application no longer holds the gateway admin token. Needs gateway 5.6.0 or newer for account closing.
