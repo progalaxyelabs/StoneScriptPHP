@@ -55,7 +55,7 @@ use StoneScriptPHP\Env;
  * @package StoneScriptPHP\Auth
  * @since   5.4.0
  */
-class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifier
+class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifier, FreshRevocationCheck
 {
     private RsaJwtHandler $platformHandler;
     private ?LocalSigningIdentity $identity;
@@ -89,6 +89,35 @@ class HybridApiTokenJwtHandler implements JwtHandlerInterface, StrictTokenVerifi
             ],
         ]);
         $this->authServiceHandler = new MultiAuthJwtAdapter($validator);
+    }
+
+    /** True when this handler checks the auth service's turned-off identity list (so tokens must name their identity). */
+    public function checksRevocations(): bool
+    {
+        return $this->revocations !== null;
+    }
+
+    /**
+     * The list is read from auth for this call; auth unreachable throws. A handler without a list (a third-party
+     * JWKS) never refuses.
+     */
+    public function refusesFresh(string $jwt): bool
+    {
+        if ($this->revocations === null) {
+            return false;
+        }
+        $claims = $this->peekPayload($jwt) ?? [];
+        // Only `identity_id` names a person in the list; a platform token's `sub` is a per-tenant user id that the list
+        // never contains, so a token without `identity_id` would pass unchecked for ever. It is refused instead.
+        if (!is_string($claims['identity_id'] ?? null) || $claims['identity_id'] === '') {
+            return true;
+        }
+        return $this->revocations->refusesFresh($claims);
+    }
+
+    public function signInTimeOf(string $jwt): ?int
+    {
+        return IdentityRevocationFeed::signInTime($this->peekPayload($jwt) ?? []);
     }
 
     /**

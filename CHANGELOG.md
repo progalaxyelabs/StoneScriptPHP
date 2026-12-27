@@ -10,7 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Security fix. The Router read the request path with `parse_url`, so a raw `//x/api/y` was taken as host `x` plus path `/api/y`,
 while a front proxy sees the path `/x/api/y`. A path rule at the proxy (an IP fence on `/api/...`) could be walked around.
 - New `Router::requestPath($uri)` (no host parsing; only an absolute-form `http://host/path` loses its scheme and host). `dispatch()`
-  and `RateLimitMiddleware` use it. `//x/api/y` now routes as `/x/api/y` (404).
+  and `RateLimitMiddleware` use it.
+- A request path that starts with `//` is refused with 400 before any routing or sign-in check. Two readers of the same
+  URI could otherwise disagree (`//items/health` as host `items` + `/health`, which a sign-in exclusion lets through,
+  against the protected route `/items/{id}`).
+- One source for the path: new `Router::pathOf($request)` returns the path the Router dispatched, else the canonical
+  form of `REQUEST_URI`. `JwtAuthMiddleware`, `AuthMiddleware`, `RateLimitMiddleware`, `SubscriptionMiddleware`,
+  `RequestLogger`, `AuditTrail` and the robots.txt answer use it; none runs `parse_url` on `REQUEST_URI` any more
+  (a test fails if code in `src/` does).
+- Refresh and exchange never mint from an old token on a kept copy of the turned-off identity list. New interface
+  `FreshRevocationCheck` (implemented by `HybridApiTokenJwtHandler`): before a new token is minted, the list is read from
+  auth for that call. Used by the cookie refresh (`RefreshRoute`), the persisted-session refresh
+  (`RefreshTokenIssuer::refresh`, so also `BodyRefreshRoute`) and the tenant token exchange (`IdentityRevocationFeed::refusesFresh()`).
+  A turned-off identity is refused (401 `invalid_grant`, nothing minted, no new cookie). If auth cannot be asked the
+  answer is 503 `token_verifier_unavailable`, and the check runs before the token storage marks the old refresh token
+  as used, so the person is not signed out by an outage.
+- The original sign-in time is carried unchanged through every rotation as the claim `auth_time`; the list is compared
+  against `auth_time` (a token without it: its own `iat`, which is then the sign-in). A token minted just before a
+  turn-off therefore cannot outlive it, and its successors are refused. A person turned off, turned on and signed in
+  again has a later sign-in time and is not refused.
+- Cookie refresh (`RefreshRoute`, without a persisted-session issuer) kept only `user_id`, `sub` and `type` in the rotated
+  refresh token, so the turned-off list could no longer find the person. The identity and tenant claims now travel with
+  every rotation. With `HybridApiTokenJwtHandler`, a refresh token that has no `identity_id` (issued before this fix)
+  is refused with `invalid_grant`; the person signs in again and gets one that is checked. A token that names nobody
+  also makes `IdentityRevocationFeed::refusesFresh()` refuse.
+- Cost: one request to auth per refresh and per exchange (not per API call).
 
 ## [18.0.0] - 2026-12-27
 

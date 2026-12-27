@@ -420,6 +420,11 @@ class Router
         \StoneScriptPHP\Persistence\PersistenceLedger::reset();
         $method = strtoupper($incoming?->method ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $path = $incoming?->path ?? self::requestPath((string) ($_SERVER['REQUEST_URI'] ?? '/'));
+        if (str_starts_with((string) $path, '//')) {
+            // A leading `//` is read differently by URL parsers (host + path vs. path). No client needs it,
+            // so it is refused rather than collapsed: every reader of the path then sees the same one.
+            return new ApiResponse('error', 'Bad request: ambiguous path', null, 400);
+        }
         $path = self::canonicalPath((string) $path);
         if ($path === null) {
             // Ambiguous path (encoded slash/backslash or dot segment): a front proxy and this router could
@@ -542,6 +547,20 @@ class Router
         $cut = strcspn($uri, '?#');
         $path = substr($uri, 0, $cut);
         return $path === '' ? '/' : $path;
+    }
+
+    /**
+     * The ONE path every gate reads: the path the Router dispatched (`$request['path']`), else the canonical form of
+     * REQUEST_URI. Never parse_url on REQUEST_URI.
+     */
+    public static function pathOf(?array $request = null): string
+    {
+        $path = $request['path'] ?? null;
+        if (is_string($path) && $path !== '') {
+            return $path;
+        }
+        $raw = self::requestPath((string) ($_SERVER['REQUEST_URI'] ?? '/'));
+        return self::canonicalPath($raw) ?? $raw;
     }
 
     /**

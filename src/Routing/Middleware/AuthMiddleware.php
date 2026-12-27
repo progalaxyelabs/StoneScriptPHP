@@ -28,7 +28,7 @@ class AuthMiddleware implements MiddlewareInterface
 
     public function handle(array $request, callable $next): ?ApiResponse
     {
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        $path = \StoneScriptPHP\Routing\Router::pathOf($request);
 
         // Check if path is excluded from authentication
         foreach ($this->excludedPaths as $excludedPath) {

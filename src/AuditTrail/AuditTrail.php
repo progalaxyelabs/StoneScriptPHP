@@ -478,7 +478,7 @@ final class AuditTrail
         if (PHP_SAPI === 'cli' && !isset($_SERVER['REQUEST_METHOD'])) {
             return 'cli:' . basename((string) ($_SERVER['argv'][0] ?? 'php'));
         }
-        $path = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+        $path = \StoneScriptPHP\Routing\Router::pathOf();
         return strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) . ' ' . PathScrubber::scrub($path);
     }
 

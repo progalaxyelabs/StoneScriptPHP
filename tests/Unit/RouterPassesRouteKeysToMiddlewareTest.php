@@ -93,13 +93,13 @@ class RouterPassesRouteKeysToMiddlewareTest extends TestCase
         $r->get('/health', GateProbeRoute::class, [], true);
         $r->get('/api/payroll/x/{id}', GateProbeRoute::class, [new GroupGateMiddleware()], false, 'payroll', null, false, null, 'admin');
         foreach (['/api/payroll/x/1%2f..%2f..%2fhealth', '/api/payroll/x/1%2F%2e%2e%2fhealth', '/api/payroll/../health',
-                  '/api/payroll/%2e%2e/health', '/api/payroll\\slips'] as $path) {
+                  '/api/payroll/%2e%2e/health', '/api/payroll\\slips', '//api//payroll/slips'] as $path) {
             $this->assertSame(400, $this->call($r, 'GET', $path)->httpStatusCode, $path);
         }
         // Not refused, but they resolve to the payroll route and hit its gate.
-        $this->assertSame(403, $this->call($r, 'GET', '//api//payroll/slips')->httpStatusCode);
+        $this->assertSame(403, $this->call($r, 'GET', '/api//payroll/slips')->httpStatusCode);
         $this->assertSame(403, $this->call($r, 'GET', '/api/%70ayroll/slips')->httpStatusCode);
-        $this->assertSame('ok', $this->call($r, 'GET', '//api//payroll/slips', ['X-Member' => '1'])->status);
+        $this->assertSame('ok', $this->call($r, 'GET', '/api//payroll/slips', ['X-Member' => '1'])->status);
         $this->assertSame('ok', $this->call($r, 'GET', '/api/%70ayroll/slips', ['X-Member' => '1'])->status);
     }
 

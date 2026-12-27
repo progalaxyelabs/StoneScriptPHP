@@ -80,8 +80,48 @@ final class IdentityRevocationFeed
     public function refuses(array $claims): bool
     {
         $id = $claims['identity_id'] ?? $claims['sub'] ?? null;
-        $iat = $claims['iat'] ?? null;
-        return is_string($id) && $id !== '' && $this->isRevoked($id, is_int($iat) ? $iat : null);
+        return is_string($id) && $id !== '' && $this->isRevoked($id, self::signInTime($claims));
+    }
+
+    /**
+     * {@see refuses()} against a list read from auth just now, never from the copy kept for a few seconds (or up to
+     * `$maxStaleSeconds` while auth is down). For decisions that mint something new from an old token (the tenant token
+     * exchange): an identity turned off a minute ago must not still pass.
+     *
+     * @param array<string, mixed> $claims
+     * @throws TokenVerifierUnavailableException when auth cannot be asked
+     */
+    public function refusesFresh(array $claims): bool
+    {
+        $id = $claims['identity_id'] ?? $claims['sub'] ?? null;
+        if (!is_string($id) || $id === '') {
+            return true; // a token that names nobody cannot be checked, so it must not mint anything
+        }
+        $askedAt = time();
+        $list = $this->fetch();
+        if ($list === null) {
+            throw new TokenVerifierUnavailableException("The identity revocation list at {$this->url} cannot be read.");
+        }
+        $this->writeCache($this->cachePath(), ['at' => $askedAt, 'failed_at' => 0, 'list' => $list]);
+        $this->loaded = $list;
+        $this->loadedAt = $askedAt;
+        $cutOff = $list[strtolower($id)] ?? null;
+        $time = self::signInTime($claims);
+        return $cutOff !== null && ($time === null || $time <= $cutOff);
+    }
+
+    /**
+     * The time the person signed in: `auth_time` (carried unchanged through every rotation), else the token's own `iat`
+     * (a token that was never rotated IS the sign-in). Comparing the original sign-in time, not the rotated `iat`,
+     * means a token minted just before a turn-off cannot outlive it: its successors keep the old sign-in time and are
+     * refused. A person turned off, turned on and signed in again has a new sign-in time, later than the cut-off.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function signInTime(array $claims): ?int
+    {
+        $t = $claims['auth_time'] ?? $claims['iat'] ?? null;
+        return is_int($t) ? $t : null;
     }
 
     /** @return array<string, int> */

@@ -183,7 +183,7 @@ class RequestLogger
         // §10 — successful probes are noise (and a 1 Hz monitor would otherwise write 86k rows/day/endpoint)
         if (self::shouldSkip(
             (string) ($_SERVER['REQUEST_METHOD'] ?? ''),
-            (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/'),
+            \StoneScriptPHP\Routing\Router::pathOf(),
             self::currentStatus(),
             RequestContext::hasError() || RequestContext::getHandled() !== [],
             self::$skipPaths

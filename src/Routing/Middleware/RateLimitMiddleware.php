@@ -32,7 +32,7 @@ class RateLimitMiddleware implements MiddlewareInterface
 
     public function handle(array $request, callable $next): ?ApiResponse
     {
-        $path = \StoneScriptPHP\Routing\Router::requestPath((string) ($_SERVER['REQUEST_URI'] ?? ''));
+        $path = \StoneScriptPHP\Routing\Router::pathOf($request);
 
         // Check if path is excluded from rate limiting
         foreach ($this->excludedPaths as $excludedPath) {
