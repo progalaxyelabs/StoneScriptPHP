@@ -225,8 +225,8 @@ final class OneDatabaseApiReplacementsTest extends TestCase
         $this->fake(['get_user_by_id' => fn (array $p) => [['id' => $p[0], 'plan' => 'pro']]]);
         AuthContext::setUser(new AuthenticatedUser(user_id: 'u42', email: 'jwt@example.test'));
 
-        $row = auth_load(fn (AuthenticatedUser $u) => Database::fn('get_user_by_id', [$u->user_id])[0] ?? null);
-        $merged = auth_load_merge(fn (AuthenticatedUser $u) => Database::fn('get_user_by_id', [$u->user_id])[0] ?? null);
+        $row = auth_load(fn (AuthenticatedUser $u) => Database::fn('get_user_by_id', [$u->user_id], \StoneScriptPHP\Auth\Actor::platform())[0] ?? null);
+        $merged = auth_load_merge(fn (AuthenticatedUser $u) => Database::fn('get_user_by_id', [$u->user_id], \StoneScriptPHP\Auth\Actor::platform())[0] ?? null);
 
         $this->assertSame(['id' => 'u42', 'plan' => 'pro'], $row);
         $this->assertSame('pro', $merged['plan']);

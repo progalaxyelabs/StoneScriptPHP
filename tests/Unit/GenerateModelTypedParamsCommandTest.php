@@ -76,6 +76,8 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/create_widget.pgsql',
             "CREATE OR REPLACE FUNCTION create_widget(\n"
+            . "    p_actor UUID,\n"
+            . "    p_scope TEXT,\n"
             . "    p_c text default null,\n"
             . "    p_a uuid,\n"
             . "    p_b integer\n"
@@ -115,9 +117,13 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         $this->assertStringContainsString('public string $p_a;', $php);
         $this->assertStringContainsString('public int $p_b;', $php);
 
-        // run() takes the params object and calls Database::fnTyped().
-        $this->assertStringContainsString('public static function run(CreateWidgetParams $params): TypedArray', $php);
-        $this->assertStringContainsString('Database::fnTyped($function_name, $params);', $php);
+        // The two leading actor parameters are the framework's, not the caller's: absent from the params class.
+        $this->assertStringNotContainsString('p_actor', $php);
+        $this->assertStringNotContainsString('p_scope', $php);
+
+        // run() takes the params object and the Actor, and calls Database::fnTyped() with it.
+        $this->assertStringContainsString('public static function run(CreateWidgetParams $params, \StoneScriptPHP\Auth\Actor $actor): TypedArray', $php);
+        $this->assertStringContainsString('Database::fnTyped($function_name, $params, $actor);', $php);
         $this->assertStringContainsString('Database::result_as_typed_table(', $php);
     }
 
@@ -127,7 +133,7 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
 
         file_put_contents(
             $fixture . 'src/postgresql/functions/get_health.pgsql',
-            "CREATE OR REPLACE FUNCTION get_health()\n"
+            "CREATE OR REPLACE FUNCTION get_health(p_actor UUID, p_scope TEXT)\n"
             . "RETURNS TABLE (\n"
             . "    o_status text\n"
             . ")\n"
@@ -145,8 +151,9 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
 
         $php = file_get_contents($file);
         $this->assertStringNotContainsString('Params', $php, 'a zero-argument function must not emit a params class');
-        $this->assertStringContainsString('public static function run(): TypedArray', $php);
-        $this->assertStringContainsString('Database::fn($function_name, []);', $php);
+        $this->assertStringContainsString('public static function run(\StoneScriptPHP\Auth\Actor $actor): TypedArray', $php);
+        $this->assertStringContainsString('Database::fn($function_name, [], $actor);', $php);
+        $this->assertStringNotContainsString('p_actor', $php);
     }
 
     /**
@@ -166,6 +173,8 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/create_order.pgsql',
             "CREATE OR REPLACE FUNCTION create_order(\n"
+            . "    p_actor UUID,\n"
+            . "    p_scope TEXT,\n"
             . "    p_customer_id integer, -- required\n"
             . "    p_notes text default null\n"
             . ")\n"
@@ -201,6 +210,8 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/create_ticket.pgsql',
             "CREATE OR REPLACE FUNCTION create_ticket(\n"
+            . "    p_actor UUID,\n"
+            . "    p_scope TEXT,\n"
             . "    p_subject text,\n"
             . "    p_priority integer default greatest(1, least(5, 3))\n"
             . ")\n"
@@ -235,6 +246,8 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/create_shipment.pgsql',
             "CREATE OR REPLACE FUNCTION create_shipment(\n"
+            . "    p_actor UUID,\n"
+            . "    p_scope TEXT,\n"
             . "    p_carrier text,\n"
             . "    p_items jsonb default '[]'::jsonb\n"
             . ")\n"
@@ -271,7 +284,7 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
             . "-- @out o_note ?string\n"
             . "-- @out amount string\n"
             . "-- @out o_nope ?int\n"
-            . "CREATE OR REPLACE FUNCTION get_invoice(p_id uuid)\n"
+            . "CREATE OR REPLACE FUNCTION get_invoice(p_actor UUID, p_scope TEXT, p_id uuid)\n"
             . "RETURNS TABLE (\n"
             . "    o_id uuid,\n"
             . "    o_note text,\n"
@@ -305,27 +318,27 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/update_widget.pgsql',
             "-- @mutation\n"
-            . "CREATE OR REPLACE FUNCTION update_widget(p_id uuid, p_name text)\n"
+            . "CREATE OR REPLACE FUNCTION update_widget(p_actor UUID, p_scope TEXT, p_id uuid, p_name text)\n"
             . "RETURNS TABLE (o_id uuid)\n"
             . "AS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'update_widget.pgsql');
         $this->assertSame(0, $exitCode, $output);
         $php = file_get_contents($fixture . 'src/App/Database/Functions/FnUpdateWidget.php');
-        $this->assertStringContainsString('Database::mutateTyped($function_name, $params);', $php);
+        $this->assertStringContainsString('Database::mutateTyped($function_name, $params, $actor);', $php);
         $this->assertStringNotContainsString('fnTyped', $php);
 
         file_put_contents(
             $fixture . 'src/postgresql/functions/release_all.pgsql',
             "-- @mutation allow-empty\n"
-            . "CREATE OR REPLACE FUNCTION release_all()\n"
+            . "CREATE OR REPLACE FUNCTION release_all(p_actor UUID, p_scope TEXT)\n"
             . "RETURNS TABLE (o_id uuid)\n"
             . "AS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'release_all.pgsql');
         $this->assertSame(0, $exitCode, $output);
         $php = file_get_contents($fixture . 'src/App/Database/Functions/FnReleaseAll.php');
-        $this->assertStringContainsString('Database::mutate($function_name, [], allowEmpty: true);', $php);
+        $this->assertStringContainsString('Database::mutate($function_name, [], $actor, allowEmpty: true);', $php);
         $this->assertPhpSyntaxValid($fixture . 'src/App/Database/Functions/FnReleaseAll.php');
     }
 
@@ -335,7 +348,7 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/bump.pgsql',
             "-- @mutation allow-empty\n"
-            . "CREATE OR REPLACE FUNCTION bump(p_id uuid, OUT o_n integer)\n"
+            . "CREATE OR REPLACE FUNCTION bump(p_actor UUID, p_scope TEXT, p_id uuid, OUT o_n integer)\n"
             . "AS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'bump.pgsql');
@@ -348,14 +361,38 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         $fixture = $this->buildFixture();
         file_put_contents(
             $fixture . 'src/postgresql/functions/get_widget.pgsql',
-            "CREATE OR REPLACE FUNCTION get_widget(p_id uuid)\n"
+            "CREATE OR REPLACE FUNCTION get_widget(p_actor UUID, p_scope TEXT, p_id uuid)\n"
             . "RETURNS TABLE (o_id uuid)\n"
             . "AS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'get_widget.pgsql');
         $this->assertSame(0, $exitCode, $output);
         $php = file_get_contents($fixture . 'src/App/Database/Functions/FnGetWidget.php');
-        $this->assertStringContainsString('Database::fnTyped($function_name, $params);', $php);
+        $this->assertStringContainsString('Database::fnTyped($function_name, $params, $actor);', $php);
+    }
+
+    /** A function that does not start with (p_actor, p_scope) cannot be called through the framework. */
+    public function test_function_without_the_two_leading_actor_params_is_refused(): void
+    {
+        $fixture = $this->buildFixture();
+        $cases = [
+            'no_actor_fn' => 'p_id uuid',
+            'wrong_order_fn' => 'p_scope text, p_actor uuid, p_id uuid',
+            'only_identity_fn' => 'p_actor uuid, p_id uuid',
+            'zero_arg_fn' => '',
+        ];
+        foreach ($cases as $name => $params) {
+            file_put_contents(
+                $fixture . "src/postgresql/functions/$name.pgsql",
+                "CREATE OR REPLACE FUNCTION $name($params)\n"
+                . "RETURNS TABLE (o_id uuid)\n"
+                . "AS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
+            );
+            [$exitCode, $output] = $this->runGenerator($fixture, "$name.pgsql");
+            $this->assertNotSame(0, $exitCode, "$name must be refused:\n$output");
+            $this->assertStringContainsString('must declare p_actor and p_scope', $output);
+            $this->assertFileDoesNotExist($fixture . 'src/App/Database/Functions/Fn' . str_replace('_', '', ucwords($name, '_')) . '.php');
+        }
     }
 
     /** W5: an annotation that does not parse is warned about (and refused with --strict), never silently ignored. */
@@ -365,7 +402,7 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         file_put_contents(
             $fixture . 'src/postgresql/functions/typo_fn.pgsql',
             "-- @mutate\n-- @out o_x ?integer\n-- @mutation allow_empty\n"
-            . "CREATE OR REPLACE FUNCTION typo_fn(p_id uuid)\nRETURNS TABLE (o_id uuid)\nAS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
+            . "CREATE OR REPLACE FUNCTION typo_fn(p_actor UUID, p_scope TEXT, p_id uuid)\nRETURNS TABLE (o_id uuid)\nAS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'typo_fn.pgsql');
         $this->assertSame(0, $exitCode, $output);
@@ -387,7 +424,7 @@ final class GenerateModelTypedParamsCommandTest extends TestCase
         $fixture = $this->buildFixture();
         file_put_contents(
             $fixture . 'src/postgresql/functions/save_widget.pgsql',
-            "-- @mutation\nCREATE OR REPLACE FUNCTION save_widget(p_id uuid)\nRETURNS TABLE (o_id uuid)\nAS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
+            "-- @mutation\nCREATE OR REPLACE FUNCTION save_widget(p_actor UUID, p_scope TEXT, p_id uuid)\nRETURNS TABLE (o_id uuid)\nAS \$\$\nBEGIN\nEND;\n\$\$ LANGUAGE plpgsql;\n"
         );
         [$exitCode, $output] = $this->runGenerator($fixture, 'save_widget.pgsql');
         $this->assertSame(0, $exitCode, $output);

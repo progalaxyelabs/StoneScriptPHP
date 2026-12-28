@@ -23,7 +23,7 @@ namespace StoneScriptPHP\Auth;
  *
  * A refresh token is long-lived (e.g. 180 days). Signature + `exp` alone cannot be
  * invalidated before expiry. Gating refresh on `exists()` makes logout, forced
- * re-login, and breach response immediate: delete the row and the next refresh
+ * re-login, and emergency revocation immediate: delete the row and the next refresh
  * attempt fails, even though the JWT itself is still cryptographically valid.
  *
  * Implementations MUST store only a hash of the refresh token, never plaintext.
@@ -66,7 +66,7 @@ interface RefreshTokenStore
 
     /**
      * Revoke ALL refresh tokens for a subject by DELETING their rows (hard).
-     * Used for logout-everywhere / password-change / breach response.
+     * Used for logout-everywhere / password-change / emergency revocation.
      *
      * @param string $subject Owning identity/subject id
      * @param string|null $purpose When set, only delete rows of this purpose

@@ -62,7 +62,7 @@ class RouterIncomingRequestTest extends TestCase
     public function test_get_route_resolves_input_from_incoming_query_not_globals(): void
     {
         $router = new Router();
-        $router->get('/echo', EchoInputRoute::class);
+        $router->get('/echo', EchoInputRoute::class, [], true);
 
         // Deliberately populate $_GET with a DIFFERENT value to prove the
         // injected IncomingRequest wins over superglobals, not the other way
@@ -87,7 +87,7 @@ class RouterIncomingRequestTest extends TestCase
     public function test_post_route_resolves_input_from_incoming_body_not_php_input(): void
     {
         $router = new Router();
-        $router->post('/echo', EchoInputRoute::class);
+        $router->post('/echo', EchoInputRoute::class, [], true);
 
         $incoming = new IncomingRequest(
             method: 'POST',
@@ -105,7 +105,7 @@ class RouterIncomingRequestTest extends TestCase
     public function test_method_is_normalized_to_uppercase(): void
     {
         $router = new Router();
-        $router->get('/echo', EchoInputRoute::class);
+        $router->get('/echo', EchoInputRoute::class, [], true);
 
         // Lowercase method — a test author might type this out of habit.
         $incoming = new IncomingRequest(method: 'get', path: '/echo', query: ['name' => 'lower']);
@@ -119,7 +119,7 @@ class RouterIncomingRequestTest extends TestCase
     public function test_unmatched_path_returns_404_with_incoming_request(): void
     {
         $router = new Router();
-        $router->get('/echo', EchoInputRoute::class);
+        $router->get('/echo', EchoInputRoute::class, [], true);
 
         $incoming = new IncomingRequest(method: 'GET', path: '/does-not-exist');
 
@@ -138,7 +138,7 @@ class RouterIncomingRequestTest extends TestCase
     {
         $router = new Router();
         $router->use(new CapturingMiddleware());
-        $router->get('/echo', EchoInputRoute::class);
+        $router->get('/echo', EchoInputRoute::class, [], true);
 
         $incoming = new IncomingRequest(
             method: 'GET',
@@ -157,7 +157,7 @@ class RouterIncomingRequestTest extends TestCase
     public function test_dispatch_without_incoming_request_still_reads_superglobals(): void
     {
         $router = new Router();
-        $router->get('/echo', EchoInputRoute::class);
+        $router->get('/echo', EchoInputRoute::class, [], true);
 
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = '/echo';

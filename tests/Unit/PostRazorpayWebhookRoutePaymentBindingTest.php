@@ -225,6 +225,11 @@ final class PostRazorpayWebhookRoutePaymentBindingTest extends TestCase
 
         $this->assertSame('ok', $res->status);
         $this->assertSame([['tenant' => 'tenant-a', 'plan' => 'pro_yearly', 'payment' => 'pay_001']], $this->gw->grants);
+        $this->assertSame(
+            [\StoneScriptPHP\Auth\Actor::platform()->id, 'system'],
+            $this->gw->callsTo('sub_apply_order_payment')[0]['actor'],
+            'the webhook is a platform job: it runs as the platform service account'
+        );
         $call = $this->gw->callsTo('sub_apply_order_payment')[0]['params'];
         $this->assertSame(['exampleapp', 'order_sub_a', 'pay_001', 'captured', 499900, 'INR', 'upi'], array_slice($call, 0, 7));
         $this->assertSame([], $this->gw->quarantineReasons());
@@ -579,7 +584,7 @@ final class PostRazorpayWebhookRoutePaymentBindingTest extends TestCase
  */
 final class LedgerGatewayClient extends GatewayClient
 {
-    /** @var list<array{fn: string, params: array}> */
+    /** @var list<array{fn: string, params: array, actor: array}> */
     public array $calls = [];
     /** @var array<string, array{tenant: string, plan: string, amount: int, currency: string, payment: ?string}> */
     public array $orders = [];
@@ -609,8 +614,15 @@ final class LedgerGatewayClient extends GatewayClient
 
     public function callFunction(string $function_name, #[\SensitiveParameter] array $params = []): array
     {
-        $p = array_values($params);
-        $this->calls[] = ['fn' => $function_name, 'params' => $p];
+        // On the wire the framework sends [actor_id, actor_role, ...functionParams]: split the actor pair off so
+        // 'params' stays the function's own parameters, and keep the pair so tests can assert who made the call.
+        $all = array_values($params);
+        if (count($all) < 2 || !is_string($all[0]) || $all[0] === '') {
+            throw new \LogicException("LedgerGatewayClient: call to {$function_name} carries no actor");
+        }
+        $actor = [$all[0], $all[1]];
+        $p = array_slice($all, 2);
+        $this->calls[] = ['fn' => $function_name, 'params' => $p, 'actor' => $actor];
         if ($this->failOn === $function_name) {
             throw new \RuntimeException('boom');
         }

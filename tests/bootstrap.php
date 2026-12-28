@@ -25,6 +25,11 @@ if (!defined('ROOT_PATH'))   define('ROOT_PATH', $frameworkRoot);
 if (!defined('SRC_PATH'))    define('SRC_PATH', $frameworkRoot . 'src' . DIRECTORY_SEPARATOR);
 if (!defined('CONFIG_PATH')) define('CONFIG_PATH', SRC_PATH . 'config' . DIRECTORY_SEPARATOR);
 
+// The two service accounts every platform must configure (see Actor::platform() / Actor::publicReader()).
+// Fixed test ids so a test can assert WHO a database call ran as.
+putenv('PLATFORM_ACTOR_ID=aaaaaaaa-0000-4000-8000-00000000a001');
+putenv('PUBLIC_READER_ACTOR_ID=aaaaaaaa-0000-4000-8000-00000000a002');
+
 // StoneScriptPHP\* and StoneScriptPHP\Tests\* are autoloaded via composer PSR-4.
 // App\* is used by a handful of test fixtures under src/App/* — register a
 // minimal autoloader so those still resolve.

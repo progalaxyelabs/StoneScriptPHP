@@ -93,7 +93,7 @@ class ResendVerificationRoute implements IRouteHandler
      */
     private function findUser(string $email): ?array
     {
-        $row = Database::fn('auth_ep_find_login', [$email])[0] ?? null;
+        $row = Database::fn('auth_ep_find_login', [$email], \StoneScriptPHP\Auth\Actor::publicReader())[0] ?? null;
         if ($row === null) {
             return null;
         }
@@ -109,7 +109,7 @@ class ResendVerificationRoute implements IRouteHandler
      */
     private function updateVerificationToken(int $userId, string $token, \DateTimeInterface $expiresAt): void
     {
-        Database::fn('auth_ep_save_verification_token', [$userId, hash('sha256', $token), $expiresAt->format(DATE_ATOM)]);
+        Database::fn('auth_ep_save_verification_token', [$userId, hash('sha256', $token), $expiresAt->format(DATE_ATOM)], \StoneScriptPHP\Auth\Actor::publicReader());
     }
 
     /**

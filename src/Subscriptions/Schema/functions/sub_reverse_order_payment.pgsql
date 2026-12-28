@@ -53,7 +53,10 @@
 --
 -- Lock order (same as sub_apply_order_payment): subscription row, then the
 -- order row.
+-- Actor: system (subscription write path, called by the payment webhook as the platform service account)
 CREATE OR REPLACE FUNCTION sub_reverse_order_payment(
+    p_actor UUID,
+    p_scope TEXT,
     p_platform_code VARCHAR,
     p_gateway_payment_id VARCHAR,
     p_kind VARCHAR,
@@ -72,6 +75,8 @@ DECLARE
     v_new_expires TIMESTAMPTZ;
     v_new_status VARCHAR;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
+
     IF p_kind IS NULL OR p_kind NOT IN ('refunded', 'chargeback') THEN
         RAISE EXCEPTION 'sub_reverse_order_payment: p_kind must be refunded or chargeback, got %', p_kind;
     END IF;

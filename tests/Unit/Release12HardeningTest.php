@@ -247,7 +247,7 @@ final class Release12HardeningTest extends TestCase
             throw new GatewayException('insert failed: Key (email)=(victim@example.com) already exists', 400, null, ['error' => 'query_failed']);
         }]);
         try {
-            Database::fn('f', []);
+            Database::fn('f', [], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail('must throw');
         } catch (\Throwable $e) {
             $this->assertStringNotContainsString('victim@example.com', $e->getMessage());

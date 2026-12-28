@@ -6,7 +6,10 @@
 -- of a purged email after the live row is gone (is_email_blocked() consults
 -- this archive precisely because, post-purge, there is no live row left to
 -- check).
+-- Actor: system (generic table; main db has no member/role scope; user-facing callers pass a platform actor)
 CREATE OR REPLACE FUNCTION request___TABLE___deletion(
+    p_actor UUID,
+    p_scope TEXT,
     p___PK_COLUMN__ __PK_TYPE__,
     p_requested_by TEXT DEFAULT NULL
 )
@@ -20,6 +23,7 @@ DECLARE
     v_purge_after TIMESTAMPTZ := v_now + INTERVAL '7 days';
     v_email TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     -- "Who" — see request_<table>_deletion.pgsql.template's comment on why
     -- this must be set explicitly, not left to the caller's own context.
     PERFORM set_config('app.actor_id', COALESCE(p_requested_by, ''), true);

@@ -64,7 +64,7 @@ class RegisterRoute implements IRouteHandler
                     $userId,
                     hash('sha256', $verificationToken),
                     $tokenExpiry->format(DATE_ATOM),
-                ]);
+                ], \StoneScriptPHP\Auth\Actor::publicReader());
 
                 // Send verification email
                 $emailSent = $this->sendVerificationEmail($this->email, $this->display_name, $verificationToken);
@@ -133,7 +133,7 @@ class RegisterRoute implements IRouteHandler
             $passwordHash,
             $this->display_name,
             $emailVerified,
-        ])[0] ?? null;
+        ], \StoneScriptPHP\Auth\Actor::publicReader())[0] ?? null;
 
         return $row === null ? null : (int) $row['o_user_id'];
     }

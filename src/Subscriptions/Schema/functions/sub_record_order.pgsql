@@ -15,7 +15,10 @@
 --   - Idempotent: recording the same order again with the same values returns
 --     the existing row; recording an existing order id with DIFFERENT values
 --     raises (one gateway order id names exactly one purchase).
+-- Actor: system (subscription write path, called by the platform service account from SubscriptionCheckout)
 CREATE OR REPLACE FUNCTION sub_record_order(
+    p_actor UUID,
+    p_scope TEXT,
     p_platform_code VARCHAR,
     p_tenant_id TEXT,
     p_plan_code VARCHAR,
@@ -29,9 +32,12 @@ AS $$
 DECLARE
     v_plan RECORD;
     v_order RECORD;
-    v_tid UUID := sub_tenant_uuid(p_tenant_id);
+    v_tid UUID;
     v_currency VARCHAR := UPPER(TRIM(COALESCE(p_currency, '')));
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
+    v_tid := _sub_tenant_uuid(p_actor, p_scope, p_tenant_id);
+
     IF v_tid IS NULL THEN
         RAISE EXCEPTION 'sub_record_order: tenant_id % is not a uuid', p_tenant_id;
     END IF;

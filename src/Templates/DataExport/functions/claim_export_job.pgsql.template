@@ -11,7 +11,10 @@
 -- p_limit bounds how many jobs a single call claims (default 1 — the worker
 -- calls this once per loop iteration, per its own concurrency cap; a worker
 -- that wants small batches can raise p_limit, never lower than 1).
+-- Actor: system (worker dequeue)
 CREATE OR REPLACE FUNCTION claim_export_job(
+    p_actor UUID,
+    p_scope        TEXT,
     p_limit INTEGER DEFAULT 1
 )
 RETURNS TABLE (
@@ -27,6 +30,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     WITH claimed AS (
         SELECT j.job_uuid

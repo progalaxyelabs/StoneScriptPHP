@@ -4,7 +4,10 @@
 --   o_status  verified  the token was valid; the user is now verified (the token is used up)
 --             expired   the token exists but has expired (it is deleted)
 --             invalid   no such token
+-- Actor: public (the verification token is the credential; the caller is anonymous)
 CREATE OR REPLACE FUNCTION auth_ep_verify_email(
+    p_actor UUID,
+    p_scope TEXT,
     p_token_hash TEXT
 ) RETURNS TABLE (
     o_status TEXT,
@@ -16,6 +19,7 @@ DECLARE
     v_user_id INTEGER;
     v_expires TIMESTAMPTZ;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     DELETE FROM email_verification_tokens t
     WHERE t.token = p_token_hash
     RETURNING t.user_id, t.expires_at INTO v_user_id, v_expires;

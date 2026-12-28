@@ -103,7 +103,7 @@ class WebhookQuarantine
                 $reason,
                 json_encode(self::redactHeaders($rawHeaders)),
                 json_encode($rawPayload),
-            ]);
+            ], \StoneScriptPHP\Auth\Actor::platform());
 
             // Tenant routing is a gateway-only concept: in direct/pgandroid
             // mode (and under Database::fake()) there is one database and no

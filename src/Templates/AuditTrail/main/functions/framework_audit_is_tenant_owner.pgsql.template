@@ -3,13 +3,17 @@
 -- who may view audit records). Reads the tenancy table tenant_memberships (`php stone generate tenancy`). A platform
 -- with another owner definition supplies its own AuditOwnerVerifier instead; if this table does not exist the call
 -- fails and the framework refuses the read (fail closed).
+-- Actor: self (p_identity_id must be the actor: a person may ask only about their own ownership).
 CREATE OR REPLACE FUNCTION framework_audit_is_tenant_owner(
-    p_tenant_id   UUID,
-    p_identity_id UUID
+    p_actor UUID,
+    p_scope        TEXT,
+    p_tenant_id         UUID,
+    p_identity_id       UUID
 )
 RETURNS BOOLEAN
 LANGUAGE plpgsql STABLE AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'user', ARRAY[p_identity_id], NULL, NULL);
     RETURN EXISTS (
         SELECT 1 FROM tenant_memberships m
         WHERE m.tenant_id = p_tenant_id

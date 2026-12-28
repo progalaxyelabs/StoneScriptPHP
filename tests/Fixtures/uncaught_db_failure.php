@@ -24,4 +24,4 @@ if ($mode === 'bare') {
     ini_set('zend.exception_ignore_args', '0');
 }
 
-\StoneScriptPHP\Database::fn('create_user', ['jane.sentinel@example.test', '+919876500123', '$2y$10$sentinelhashvalue']);
+\StoneScriptPHP\Database::fn('create_user', ['jane.sentinel@example.test', '+919876500123', '$2y$10$sentinelhashvalue'], \StoneScriptPHP\Auth\Actor::service('0b1f6c1e-5a3d-4f6e-9c1a-2d7e8f903a41'));

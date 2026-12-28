@@ -50,7 +50,7 @@ class DatabaseTest extends TestCase
     public function test_fn_requires_function_name(): void
     {
         $this->expectException(\TypeError::class);
-        \StoneScriptPHP\Database::fn(null, []);
+        \StoneScriptPHP\Database::fn(null, [], \StoneScriptPHP\Auth\Actor::platform());
     }
 
     /**
@@ -66,7 +66,7 @@ class DatabaseTest extends TestCase
         $functionName = 'test_function';
         $params = ['param1', 'param2'];
 
-        $result = \StoneScriptPHP\Database::fn($functionName, $params);
+        $result = \StoneScriptPHP\Database::fn($functionName, $params, \StoneScriptPHP\Auth\Actor::platform());
 
         $this->assertIsArray($result);
     }

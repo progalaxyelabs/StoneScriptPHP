@@ -79,7 +79,7 @@ final class DatabaseDbModeTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('DB_MODE=direct was removed');
 
-        Database::fn('get_user', []);
+        Database::fn('get_user', [], \StoneScriptPHP\Auth\Actor::platform());
     }
 
     public function test_pgandroid_mode_missing_bridge_maps_to_tenant_unavailable_503(): void
@@ -94,7 +94,7 @@ final class DatabaseDbModeTest extends TestCase
 
         $this->expectException(TenantDatabaseUnavailableException::class);
 
-        Database::fn('get_user', []);
+        Database::fn('get_user', [], \StoneScriptPHP\Auth\Actor::platform());
     }
 
     public function test_unknown_db_mode_fails_loud_at_boot_not_at_call(): void
@@ -107,7 +107,7 @@ final class DatabaseDbModeTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches('/Invalid DB_MODE/');
 
-        Database::fn('get_user', []);
+        Database::fn('get_user', [], \StoneScriptPHP\Auth\Actor::platform());
     }
 
     public function test_gateway_mode_unchanged_when_db_mode_explicitly_set(): void
@@ -126,6 +126,6 @@ final class DatabaseDbModeTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches("/Required configuration 'DB_GATEWAY_URL' is missing or empty/");
 
-        Database::fn('get_user', []);
+        Database::fn('get_user', [], \StoneScriptPHP\Auth\Actor::platform());
     }
 }

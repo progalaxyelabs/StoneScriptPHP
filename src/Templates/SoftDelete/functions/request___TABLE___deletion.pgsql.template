@@ -12,7 +12,10 @@
 -- `php stone generate audit` is installed on this table) captures as the
 -- immutable proof of erasure; this function's own UPDATE is captured too,
 -- as the immutable proof of the REQUEST.
+-- Actor: system (generic table; main db has no member/role scope; user-facing callers pass a platform actor)
 CREATE OR REPLACE FUNCTION request___TABLE___deletion(
+    p_actor UUID,
+    p_scope TEXT,
     p___PK_COLUMN__ __PK_TYPE__,
     p_requested_by TEXT DEFAULT NULL
 )
@@ -25,6 +28,7 @@ DECLARE
     v_now TIMESTAMPTZ := NOW();
     v_purge_after TIMESTAMPTZ := v_now + INTERVAL '7 days';
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     -- "Who" — the deletion request itself must be attributable, not just
     -- _deletion_archive.requested_by (a column, not an audit trail).
     -- Without this, the AFTER-row audit trigger (if `php stone generate

@@ -24,7 +24,7 @@ final class DatabaseTenantDbSeeder implements TenantDbSeeder
      */
     public function __construct(?callable $fn = null, ?callable $route = null)
     {
-        $this->fn = $fn ?? Database::fn(...);
+        $this->fn = $fn ?? static fn (string $f, array $a): array => Database::fn($f, $a, \StoneScriptPHP\Auth\Actor::platform());
         $this->route = $route ?? static function (?string $tenantId): ?string {
             $gw = Database::getGatewayClient();
             $previous = $gw->getTenantId();
@@ -37,6 +37,8 @@ final class DatabaseTenantDbSeeder implements TenantDbSeeder
     {
         $previous = ($this->route)($platformTenantId);
         try {
+            // a brand-new tenant database knows no service account yet: the platform registers itself first
+            (new \StoneScriptPHP\Auth\ServiceActorRegistry($this->fn))->ensure();
             $rows = ($this->fn)('tenant_seed_privileges', [json_encode((object) $grants, JSON_THROW_ON_ERROR), $checkRole]);
             $count = $rows[0]['o_privilege_count'] ?? $rows[0]['privilege_count'] ?? null;
             if (!is_int($count) && !(is_string($count) && ctype_digit($count))) {

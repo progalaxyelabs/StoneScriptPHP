@@ -51,7 +51,7 @@ interface MembershipAuthority
      *
      * @throws ProvisioningException
      */
-    public function setMembershipStatus(string $membershipId, string $status): void;
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void;
 
     /**
      * Does the identity hold an active membership on this platform's provisioned tenant (select-tenant /

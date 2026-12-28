@@ -114,6 +114,10 @@ $commands = [
         'description' => 'Create system administrator user (through Database::fn; run seed rbac + gateway:migrate-main first)',
         'file' => 'cli/create-admin.php',
     ],
+    'actors:register' => [
+        'description' => 'Register the platform and public-reader service accounts in the main database (idempotent; run after gateway:migrate-main)',
+        'file' => 'cli/actors-register.php',
+    ],
     'auth:purge-refresh-tokens' => [
         'description' => 'Delete expired refresh-token rows in batches (schedule hourly/daily)',
         'file' => 'cli/auth-purge-refresh-tokens.php',

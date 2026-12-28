@@ -95,7 +95,7 @@ writes and lookups fast for years:
 
 - partitions live in the schema `framework_audit_partitions`, NOT `public`: the gateway's schema diff reads `public` only,
   so they are never reported as undeclared tables;
-- `framework_audit_ensure_partition()` makes sure the current month's partition exists and pre-creates the next month's
+- `_framework_audit_ensure_partition()` makes sure the current month's partition exists and pre-creates the next month's
   (best effort, 2 s lock timeout, never fails the caller), so the first write of a month normally finds it ready. Every
   write checks existence first (microseconds). A partition is created as a plain table and ATTACHed, which takes only a
   SHARE UPDATE EXCLUSIVE lock: concurrent audit writes and reads are not blocked. Concurrent creators are serialised
@@ -121,7 +121,7 @@ functions answers `AuditTrail` calls with 503 `framework_audit_unavailable`.
 
 A secret is never stored in the audit trail. In the copy of a deleted row and in the old / new pair of an update, a
 secret column is written as the text `"[blanked]"`; every other column (personal data included) is stored as it is.
-The database function `framework_audit_is_secret` is the only place that decides.
+The database function `_framework_audit_is_secret` is the only place that decides.
 
 - Default name patterns (case-insensitive): `password`, `passwd`, `secret` (client_secret, totp_secret_enc,
   two_factor_secret, ...), `token` as a word (access_token, refresh_token, id_token, token_hash, card_token, ...),
@@ -131,7 +131,7 @@ The database function `framework_audit_is_secret` is the only place that decides
   `_scope`, `_version`, `_exp`, `_ttl`, `_name`, `_status`, `_used`, `_len`, `_length`, or starting with `has_` / `is_`
   (`token_expires_at`, `totp_enabled`, `rzp_secret_last4`, `client_id`). `pincode` and request / ip / image / commit
   hashes are not secrets.
-- Per-platform override: edit `framework_audit_secret_overrides()` (generated once, never refreshed by `--update`):
+- Per-platform override: edit `_framework_audit_secret_overrides()` (generated once, never refreshed by `--update`):
   `{"public.users": {"secret": ["recovery_phrase"], "keep": ["token_label"]}, "*": {"secret": ["pin_note"]}}`.
   `secret` always blanks, `keep` never blanks. Migrate main and every tenant after editing.
 - Why a marker and not NULL: an auditor still sees that a value existed, and in an update that it was set, changed or
@@ -149,7 +149,7 @@ The database function `framework_audit_is_secret` is the only place that decides
   rows in `AuditRemoval::$skippedRows`. Deleting through the audit trail a row that carries credentials is therefore
   one-way for those credential rows (the user logs in again / gets new codes).
 - If you edited `framework_audit_delete.pgsql` or `framework_audit_append.pgsql` yourself, `--update` keeps your file
-  and blanking is NOT active in it: port the `framework_audit_blank_row(...)` calls by hand.
+  and blanking is NOT active in it: port the `_framework_audit_blank_row(...)` calls by hand.
 - Audit copies written by 16.1.0 (before this release) still hold the original values. Refresh the SQL
   (`php stone generate audit-trail --update`), migrate, then decide whether to scrub older records.
 

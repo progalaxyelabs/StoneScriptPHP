@@ -7,10 +7,12 @@
 --
 -- Guard: p_older_than_days must be >= 1, so a mistyped 0 can never wipe the whole table. The batch size is
 -- clamped to 1..100000. No DDL.
-CREATE OR REPLACE FUNCTION rl_purge_request_logs(p_older_than_days INT, p_batch INT)
+-- Actor: system (retention job: php stone request-logs:purge)
+CREATE OR REPLACE FUNCTION rl_purge_request_logs(p_actor UUID, p_scope TEXT, p_older_than_days INT, p_batch INT)
 RETURNS TABLE (o_deleted INT) LANGUAGE plpgsql AS $$
 DECLARE n INT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     IF p_older_than_days IS NULL OR p_older_than_days < 1 THEN
         RAISE EXCEPTION 'rl_purge_request_logs: p_older_than_days must be >= 1';
     END IF;

@@ -1,4 +1,7 @@
+-- Actor: member (tenant data; any active tenant user may read the file references of an entity)
 CREATE OR REPLACE FUNCTION get_file_references(
+    p_actor UUID,
+    p_scope TEXT,
     p_tenant_id VARCHAR(255),
     p_entity_type VARCHAR(100),
     p_entity_id VARCHAR(255)
@@ -16,6 +19,7 @@ RETURNS TABLE (
     created_at TIMESTAMPTZ
 ) AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'user', NULL, NULL, NULL);
     RETURN QUERY
     SELECT
         fr.id,

@@ -4,7 +4,10 @@
 -- `provisioning_failed` row back to `provisioning` and leaves any other status alone (a `provisioned`
 -- tenant stays provisioned). A different tenant_db_name for an existing tenant is refused: the name the
 -- authority reserved is the only name this tenant may have.
+-- Actor: system
 CREATE OR REPLACE FUNCTION tenancy_upsert_tenant(
+    p_actor UUID,
+    p_scope        TEXT,
     p_uuid UUID,
     p_name TEXT,
     p_slug TEXT,
@@ -18,6 +21,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     v_db TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     SELECT t.tenant_db_name INTO v_db FROM tenants t WHERE t.uuid = p_uuid;
     IF v_db IS NOT NULL AND v_db <> p_tenant_db_name THEN
         RAISE EXCEPTION 'tenant_db_name_mismatch: tenant % already has a different tenant_db_name', p_uuid;

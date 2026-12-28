@@ -87,9 +87,12 @@ final class PrivilegeSeedAndRolesTest extends TestCase
 
         $this->assertSame(2, $count);
         $this->assertSame([self::TENANT, null], $routes);
-        $this->assertSame('tenant_seed_privileges', $calls[0][0]);
-        $this->assertSame(['owner' => ['a.b', 'c.d']], json_decode($calls[0][1][0], true));
-        $this->assertSame('owner', $calls[0][1][1]);
+        // a new tenant database knows no service account: the platform registers itself BEFORE the first guarded call
+        $this->assertSame('framework_register_service_actor', $calls[0][0]);
+        $last = end($calls);
+        $this->assertSame('tenant_seed_privileges', $last[0]);
+        $this->assertSame(['owner' => ['a.b', 'c.d']], json_decode($last[1][0], true));
+        $this->assertSame('owner', $last[1][1]);
     }
 
     public function test_an_empty_seed_is_sent_as_a_json_object_not_an_array(): void

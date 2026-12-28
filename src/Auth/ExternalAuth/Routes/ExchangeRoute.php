@@ -195,7 +195,7 @@ class ExchangeRoute extends BaseExternalAuthRoute
             return $this->tenantSessionResponse(
                 (string) $identityId,
                 $membership,
-                ['email' => $authClaims['email'] ?? null, 'display_name' => $authClaims['display_name'] ?? $authClaims['name'] ?? null],
+                ['email' => $authClaims['email'] ?? null, 'display_name' => $authClaims['display_name'] ?? $authClaims['name'] ?? null, 'auth_time' => \StoneScriptPHP\Auth\IdentityRevocationFeed::signInTime($authClaims)],
                 'API token issued'
             );
         }

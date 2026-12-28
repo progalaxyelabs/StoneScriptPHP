@@ -27,7 +27,7 @@ final class WriteOkRoute implements IRouteHandler
 
     public function process(): ApiResponse
     {
-        Database::mutate('save_thing', ['x']);
+        Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
         return res_ok(['saved' => true]);
     }
 }
@@ -43,7 +43,7 @@ final class SwallowingRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
         } catch (PersistenceException $e) {
             // swallowed
         }
@@ -62,7 +62,7 @@ final class AcknowledgingRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            Database::mutate('audit_log', ['x']);
+            Database::mutate('audit_log', ['x'], \StoneScriptPHP\Auth\Actor::platform());
         } catch (PersistenceException $e) {
             PersistenceLedger::handled($e);
         }
@@ -109,7 +109,7 @@ final class RawDbErrorRoute implements IRouteHandler
 
     public function process(): ApiResponse
     {
-        Database::fn('save_thing', ['x']);
+        Database::fn('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
         return res_ok([]);
     }
 }
@@ -175,14 +175,14 @@ final class PersistenceContractTest extends TestCase
     public function test_returning_row_passes_through_untouched(): void
     {
         $this->fake([['id' => 5]]);
-        $this->assertSame([['id' => 5]], Database::mutate('save_thing', ['x']));
+        $this->assertSame([['id' => 5]], Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform()));
     }
 
     public function test_empty_result_is_a_500_persistence_failure(): void
     {
         $this->fake([]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail('expected PersistenceException');
         } catch (PersistenceException $e) {
             $this->assertSame(500, $e->httpStatusCode());
@@ -196,7 +196,7 @@ final class PersistenceContractTest extends TestCase
     {
         $this->fake([]);
         try {
-            Database::mutate('save_thing', ['x'], notFoundMessage: 'Bill not found.');
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), notFoundMessage: 'Bill not found.');
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(404, $e->httpStatusCode());
@@ -208,22 +208,22 @@ final class PersistenceContractTest extends TestCase
     public function test_allow_empty_returns_empty_for_idempotent_noop(): void
     {
         $this->fake([]);
-        $this->assertSame([], Database::mutate('save_thing', ['x'], allowEmpty: true));
+        $this->assertSame([], Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), allowEmpty: true));
     }
 
     public function test_exact_rows_contract(): void
     {
         $this->fake([['id' => 1], ['id' => 2]]);
-        $this->assertCount(2, Database::mutate('save_thing', ['x'], exactRows: 2));
+        $this->assertCount(2, Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), exactRows: 2));
         $this->expectException(PersistenceException::class);
-        Database::mutate('save_thing', ['x'], exactRows: 3);
+        Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), exactRows: 3);
     }
 
     public function test_success_false_envelope_without_public_message_is_400_generic_and_text_stays_in_the_cause(): void
     {
         $this->fake([['success' => false, 'message' => 'Stock is too low for SKU-9918']]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(400, $e->httpStatusCode());
@@ -237,7 +237,7 @@ final class PersistenceContractTest extends TestCase
     {
         $this->fake([['error' => 'boom']]);
         try {
-            Database::mutate('save_thing', ['x'], allowEmpty: true);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), allowEmpty: true);
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(500, $e->httpStatusCode());
@@ -249,7 +249,7 @@ final class PersistenceContractTest extends TestCase
     {
         $this->fake([['save_thing' => '{"error_code":"stock_low","public_message":"nope","status":409}']]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame('nope', $e->getMessage());
@@ -259,7 +259,7 @@ final class PersistenceContractTest extends TestCase
 
         $this->fake([['o_success' => false, 'o_error_code' => 'c', 'o_public_message' => 'prefixed nope']]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame('prefixed nope', $e->getMessage());
@@ -270,7 +270,7 @@ final class PersistenceContractTest extends TestCase
     public function test_success_true_and_null_error_columns_are_not_failures(): void
     {
         $this->fake([['success' => true, 'error' => null, 'id' => 1]]);
-        $this->assertCount(1, Database::mutate('save_thing', ['x']));
+        $this->assertCount(1, Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform()));
     }
 
     public function test_database_refusal_becomes_classified_persistence_exception(): void
@@ -279,7 +279,7 @@ final class PersistenceContractTest extends TestCase
             throw $this->gatewayError('duplicate key value violates unique constraint "uq_things_name"');
         });
         try {
-            Database::mutate('save_thing', ['x'], noun: 'item');
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform(), noun: 'item');
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(409, $e->httpStatusCode());
@@ -295,7 +295,7 @@ final class PersistenceContractTest extends TestCase
             throw new GatewayException('x', 503, null, ['error' => 'connection_failed']);
         });
         $this->expectException(TenantDatabaseUnavailableException::class);
-        Database::mutate('save_thing', ['x']);
+        Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
     }
 
     public function test_mutate_typed_passes_params_in_declaration_order(): void
@@ -309,7 +309,7 @@ final class PersistenceContractTest extends TestCase
             public string $a = 'A';
             public int $b = 2;
         };
-        Database::mutateTyped('save_thing', $params);
+        Database::mutateTyped('save_thing', $params, \StoneScriptPHP\Auth\Actor::platform());
         $this->assertSame(['A', 2], $seen);
     }
 
@@ -559,7 +559,7 @@ final class PersistenceContractTest extends TestCase
             throw $this->gatewayError(self::LEAKY);
         });
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $mutLine = \StoneScriptPHP\Persistence\Mutation::failureLine($e);
@@ -572,7 +572,7 @@ final class PersistenceContractTest extends TestCase
         // an envelope-error cause is sanitised too
         $this->fake([['error' => 'Key (email)=(victim@example.com) conflict']]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertStringNotContainsString('victim@example.com', \StoneScriptPHP\Persistence\Mutation::failureLine($e));
@@ -608,7 +608,7 @@ final class PersistenceContractTest extends TestCase
     {
         $this->fake([['public_message' => 'x', 'status' => 503]]);
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(400, $e->httpStatusCode());
@@ -623,7 +623,7 @@ final class PersistenceContractTest extends TestCase
             throw $this->gatewayError('Failed to create order: [public:insufficient_quantity:409] Insufficient quantity in selected warehouse (SQLSTATE: P0001)');
         });
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(409, $e->httpStatusCode());
@@ -636,7 +636,7 @@ final class PersistenceContractTest extends TestCase
             throw $this->gatewayError('Insufficient quantity in selected warehouse for item 5');
         });
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertSame(500, $e->httpStatusCode());
@@ -683,7 +683,7 @@ final class PersistenceContractTest extends TestCase
             throw $this->gatewayError('duplicate key value violates unique constraint "orders_order_number_key"');
         });
         try {
-            Database::mutate('save_thing', ['x']);
+            Database::mutate('save_thing', ['x'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $this->assertTrue(DbErrorMapper::causeContains($e, 'orders_order_number_key'), 'original cause survives in getPrevious()');

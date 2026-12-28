@@ -122,7 +122,7 @@ class PostTrackEventRoute implements IRouteHandler
                 $ip,
                 $userAgent,
                 $referrer,
-            ]);
+            ], \StoneScriptPHP\Auth\Actor::publicReader());
         } catch (\Throwable $e) {
             // Log but return ok — analytics failures must not disrupt the caller
             log_error('[Analytics] Failed to store event "' . $this->event . '": ' . $e->getMessage());

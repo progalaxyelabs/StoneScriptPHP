@@ -18,7 +18,7 @@
 -- Monthly RANGE partitions on occurred_at keep writes and "by record" / "by actor + time" lookups fast for years.
 -- Partitions live in the schema framework_audit_partitions (NOT public: the gateway's schema diff reads public
 -- only, so partitions are never seen as undeclared tables). They are created automatically by
--- framework_audit_ensure_partition(), which every audit write calls (an existence check, a few microseconds; the
+-- _framework_audit_ensure_partition(), which every audit write calls (an existence check, a few microseconds; the
 -- partition itself is created once per month, together with the next month's).
 --
 -- Keep PRIMARY KEY (...) as the LAST element of the column list: the gateway's declarative parser reads the

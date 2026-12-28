@@ -37,11 +37,15 @@ final class TenancyMode
             if ($env->AUTH_SERVICE_URL === '') {
                 throw new \RuntimeException('AUTH_SERVICE_URL is required for tenancy with AUTH_MODE=' . $mode);
             }
+            // The service's own key wins when configured (both configured = boot error): the shared secret is then
+            // neither read nor sent. A missing or loose key file fails here, not at the first sign-up.
+            $service = \StoneScriptPHP\Auth\Service\ServiceCredentialConfig::fromEnv($env, $env->AUTH_SERVICE_URL, '', null);
             return new ExternalMembershipAuthority(new AuthTenancyClient(
                 $env->AUTH_SERVICE_URL,
-                $env->PLATFORM_CLIENT_ID,
-                $env->PLATFORM_CLIENT_SECRET,
+                $service === null ? $env->PLATFORM_CLIENT_ID : null,
+                $service === null ? $env->PLATFORM_CLIENT_SECRET : null,
                 $transport,
+                $service,
             ), $store);
         }
         if ($mode === 'builtin') {

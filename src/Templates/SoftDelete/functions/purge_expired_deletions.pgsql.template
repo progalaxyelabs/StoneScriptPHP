@@ -36,7 +36,11 @@
 -- installed on a table, the delete still happens safely, it just leaves no
 -- immutable trail — install `php stone generate audit` first if that
 -- matters for a given table (it does, for identities/tenants).
-CREATE OR REPLACE FUNCTION purge_expired_deletions()
+-- Actor: system (daily purge job)
+CREATE OR REPLACE FUNCTION purge_expired_deletions(
+    p_actor UUID,
+    p_scope TEXT
+)
 RETURNS TABLE (o_table_name TEXT, o_purged_count INTEGER, o_error TEXT)
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -47,6 +51,7 @@ DECLARE
     v_deleted_ids TEXT[];
     v_deleted_ats TIMESTAMPTZ[];
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
 __PURGE_TABLE_BLOCKS__
     RETURN;
 END;

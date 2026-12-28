@@ -35,7 +35,10 @@
 -- caps TOTAL open (queued/running) jobs for one requester, across every
 -- scope/tenant, closing that fan-out regardless of per-tenant authorization
 -- correctness.
+-- Actor: system (export job; reached from the export route, which holds the owner/admin check)
 CREATE OR REPLACE FUNCTION enqueue_data_export_job(
+    p_actor UUID,
+    p_scope        TEXT,
     p_requested_by  TEXT,
     p_export_scope  TEXT,
     p_tenant_id     TEXT DEFAULT NULL,
@@ -67,6 +70,7 @@ DECLARE
     -- kept only for direct psql/manual callers.
     v_max_open INTEGER := COALESCE(p_max_open_per_requester, 5);
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     IF p_export_scope NOT IN ('account', 'tenant') THEN
         RETURN QUERY SELECT NULL::UUID, NULL::TEXT, NULL::TIMESTAMPTZ, 'invalid_export_scope'::TEXT;
         RETURN;

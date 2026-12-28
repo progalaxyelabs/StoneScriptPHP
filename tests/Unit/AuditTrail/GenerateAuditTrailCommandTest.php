@@ -15,7 +15,7 @@ use StoneScriptPHP\Tests\Unit\CliProjectHarness;
 final class GenerateAuditTrailCommandTest extends TestCase
 {
     private const TEMPLATES = __DIR__ . '/../../../src/Templates/AuditTrail';
-    private const FUNCTIONS = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
+    private const FUNCTIONS = ['_framework_audit_ensure_partition', '_framework_audit_attach_month', '_framework_audit_pk_columns', '_framework_audit_is_secret', '_framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
 
     private CliProjectHarness $project;
 
@@ -109,7 +109,7 @@ final class GenerateAuditTrailCommandTest extends TestCase
     public function test_every_function_template_carries_the_framework_header(): void
     {
         foreach (glob(self::TEMPLATES . '/{functions,main/functions}/*.template', GLOB_BRACE) ?: [] as $file) {
-            if (basename($file) === 'framework_audit_secret_overrides.pgsql.template') {
+            if (basename($file) === '_framework_audit_secret_overrides.pgsql.template') {
                 continue; // platform-owned on purpose: no framework header, so --update never rewrites it
             }
             $this->assertStringStartsWith('-- Framework audit trail', (string) file_get_contents($file), basename($file) . ' (needed by --update)');
@@ -119,7 +119,7 @@ final class GenerateAuditTrailCommandTest extends TestCase
     public function test_the_secret_overrides_file_is_created_once_and_never_refreshed(): void
     {
         $this->project->stone(['generate', 'audit-trail']);
-        $file = $this->project->dir . '/src/postgresql/main/postgresql/functions/framework_audit_secret_overrides.pgsql';
+        $file = $this->project->dir . '/src/postgresql/main/postgresql/functions/_framework_audit_secret_overrides.pgsql';
         $this->assertFileExists($file);
         file_put_contents($file, "-- mine\nSELECT 1;\n");
         [$status, $out] = $this->project->stone(['generate', 'audit-trail', '--update']);
@@ -145,7 +145,7 @@ final class GenerateAuditTrailCommandTest extends TestCase
     public function test_templates_have_no_destructive_ddl_and_only_plpgsql_functions(): void
     {
         $files = glob(self::TEMPLATES . '/{tables,functions,main/functions}/*.template', GLOB_BRACE) ?: [];
-        $this->assertCount(13, $files);
+        $this->assertCount(16, $files);
         foreach ($files as $file) {
             $sql = (string) preg_replace('~--[^\n]*~', '', (string) file_get_contents($file));
             $this->assertDoesNotMatchRegularExpression('/\b(DROP\s+(TABLE|SCHEMA|DATABASE|COLUMN)|TRUNCATE|ALTER\s+COLUMN|DETACH\s+PARTITION)\b/i', $sql, basename($file));

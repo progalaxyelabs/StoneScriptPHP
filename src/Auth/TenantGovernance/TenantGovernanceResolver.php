@@ -181,7 +181,7 @@ final class TenantGovernanceResolver
         }
 
         try {
-            $rows = Database::fn($function, $params);
+            $rows = Database::fn($function, $params, \StoneScriptPHP\Auth\Actor::platform());
             return is_array($rows) ? $rows : [];
         } finally {
             if ($gw !== null) {

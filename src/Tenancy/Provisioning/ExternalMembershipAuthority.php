@@ -49,7 +49,7 @@ final class ExternalMembershipAuthority implements MembershipAuthority
         return $m['id'];
     }
 
-    public function setMembershipStatus(string $membershipId, string $status): void
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void
     {
         if (!in_array($status, ['active', 'suspended', 'removed'], true) || !Uuid::isValid($membershipId)) {
             throw new ProvisioningException('set_membership_status', 'status must be active, suspended or removed and the membership id a uuid');
@@ -61,7 +61,7 @@ final class ExternalMembershipAuthority implements MembershipAuthority
         // drift is logged (ids only) and recorded for `php stone tenancy:preflight` to report.
         if ($this->main !== null) {
             try {
-                $this->main->mirrorMembershipStatus($membershipId, $status);
+                $this->main->mirrorMembershipStatus($membershipId, $status, $reason !== '' ? 'mirrored from auth: ' . $reason : 'mirrored from auth', $actor !== '' ? $actor : 'auth');
                 $this->main->clearMirrorDrift($membershipId);
             } catch (\Throwable) {
                 if (function_exists('log_error')) {

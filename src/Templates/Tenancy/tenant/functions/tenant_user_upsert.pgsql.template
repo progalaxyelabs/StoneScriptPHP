@@ -3,7 +3,10 @@
 --
 -- The new row's id IS the identity id (id = identity_id), so this works on a users table whose id has no default
 -- (an existing table where users.id is the identity) as well as on the generated one. An existing row keeps its id.
+-- Actor: system
 CREATE OR REPLACE FUNCTION tenant_user_upsert(
+    p_actor UUID,
+    p_scope        TEXT,
     p_identity_id UUID,
     p_display_name TEXT DEFAULT NULL
 )
@@ -12,6 +15,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     INSERT INTO users (id, identity_id, display_name)
     VALUES (p_identity_id, p_identity_id, p_display_name)

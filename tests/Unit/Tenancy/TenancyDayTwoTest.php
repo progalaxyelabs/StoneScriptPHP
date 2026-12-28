@@ -58,6 +58,11 @@ final class DayTwoProvisionRoute extends ProvisionTenantRoute
         return false;
     }
 
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return \StoneScriptPHP\Auth\Access\AccessVerdict::ALLOWED;
+    }
+
     protected function membershipAuthority(): MembershipAuthority
     {
         return $this->authority;
@@ -97,6 +102,11 @@ final class DayTwoSelectRoute extends SelectTenantRoute
         return false;
     }
 
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return \StoneScriptPHP\Auth\Access\AccessVerdict::ALLOWED;
+    }
+
     protected function membershipAuthority(): MembershipAuthority
     {
         return $this->authority;
@@ -110,6 +120,11 @@ final class DayTwoExchangeRoute extends ExchangeRoute
     protected function legacyTenancy(): bool
     {
         return false;
+    }
+
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return \StoneScriptPHP\Auth\Access\AccessVerdict::ALLOWED;
     }
 
     protected function membershipAuthority(): MembershipAuthority

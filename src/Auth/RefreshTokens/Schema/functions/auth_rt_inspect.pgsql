@@ -5,7 +5,10 @@
 --            (the caller must revoke the family)
 --   expired  past expires_at or past the session's absolute cap
 --   unknown  no row (never issued, revoked, or purged)
+-- Actor: public (the refresh token is the credential; anonymous caller)
 CREATE OR REPLACE FUNCTION auth_rt_inspect(
+    p_actor UUID,
+    p_scope TEXT,
     p_token_hash TEXT,
     p_grace_seconds INT
 ) RETURNS TABLE (
@@ -18,6 +21,7 @@ CREATE OR REPLACE FUNCTION auth_rt_inspect(
 DECLARE
     r auth_refresh_tokens%ROWTYPE;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     SELECT * INTO r FROM auth_refresh_tokens t WHERE t.token_hash = p_token_hash;
     IF NOT FOUND THEN
         RETURN QUERY SELECT 'unknown'::text, NULL::uuid, NULL::text, NULL::text, NULL::timestamptz;

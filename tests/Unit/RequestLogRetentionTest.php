@@ -101,7 +101,8 @@ class RequestLogRetentionTest extends TestCase
     public function test_sql_function_is_shipped_batched_guarded_and_ddl_free(): void
     {
         $sql = (string) file_get_contents($this->root() . '/src/RequestLogging/Schema/functions/rl_purge_request_logs.pgsql');
-        $this->assertStringContainsString('CREATE OR REPLACE FUNCTION rl_purge_request_logs(p_older_than_days INT, p_batch INT)', $sql);
+        $this->assertStringContainsString('CREATE OR REPLACE FUNCTION rl_purge_request_logs(p_actor UUID, p_scope TEXT, p_older_than_days INT, p_batch INT)', $sql);
+        $this->assertStringContainsString("PERFORM framework_assert_actor(p_actor, p_scope, 'system'", $sql);
         $this->assertStringContainsString('LIMIT', $sql);
         $this->assertStringContainsString('SKIP LOCKED', $sql);
         $this->assertStringContainsString('p_older_than_days < 1', $sql);

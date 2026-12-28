@@ -1,10 +1,17 @@
-CREATE OR REPLACE FUNCTION sub_list_plans(p_platform_code TEXT)
+-- Actor: public (credential-free plan catalogue read; the framework calls it as public_reader)
+CREATE OR REPLACE FUNCTION sub_list_plans(
+    p_actor UUID,
+    p_scope TEXT,
+    p_platform_code TEXT
+)
 RETURNS JSON
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_result JSON;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
+
     SELECT json_agg(row_to_json(p))
     INTO v_result
     FROM (

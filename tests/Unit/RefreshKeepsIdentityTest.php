@@ -62,7 +62,7 @@ final class RefreshKeepsIdentityTest extends TestCase
         };
     }
 
-    public function testRotatedRefreshTokenKeepsIdentityAndTenantClaimsAcrossTwoRefreshes(): void
+    public function testRotatedRefreshTokenKeepsIdentityButNotTenantClaimsAcrossTwoRefreshes(): void
     {
         $h = $this->recorder();
         $token = $h->generateToken(['user_id' => 'u1', 'sub' => 'u1', 'identity_id' => self::ID, 'tenant_id' => 't1', 'type' => 'refresh'], 100, 'refresh');
@@ -75,7 +75,8 @@ final class RefreshKeepsIdentityTest extends TestCase
             $refresh = array_values(array_filter($h->signed, fn ($s) => $s['type'] === 'refresh'));
             $token = $h->generateToken($refresh[count($refresh) - 1]['payload'], 100, 'refresh');
             $this->assertSame(self::ID, $refresh[count($refresh) - 1]['payload']['identity_id'], "refresh #" . ($i + 1));
-            $this->assertSame('t1', $refresh[count($refresh) - 1]['payload']['tenant_id']);
+            // 19.0.0: what the person may do is read again, never copied (see RefreshClaimsReReadTest).
+            $this->assertArrayNotHasKey('tenant_id', $refresh[count($refresh) - 1]['payload']);
         }
     }
 

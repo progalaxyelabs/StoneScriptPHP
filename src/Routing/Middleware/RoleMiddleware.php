@@ -17,6 +17,10 @@ class RoleMiddleware implements MiddlewareInterface
      */
     public function __construct(array $requiredRoles, bool $requireAll = false)
     {
+        // An empty list would let everyone through (every "all of nothing" check is true): a configuration error.
+        if ($requiredRoles === [] || array_filter($requiredRoles, static fn ($r) => !is_string($r) || trim($r) === '') !== []) {
+            throw new \InvalidArgumentException('RoleMiddleware needs at least one non-blank role name.');
+        }
         $this->requiredRoles = $requiredRoles;
         $this->requireAll = $requireAll;
     }

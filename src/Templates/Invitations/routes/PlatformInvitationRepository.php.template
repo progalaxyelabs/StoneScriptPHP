@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Routes\Invitations;
 
+use App\Database\Functions\CreatePlatformInvitationParams;
 use App\Database\Functions\FnCreatePlatformInvitation;
 use App\Database\Functions\FnGetPlatformInvitationByTokenHash;
 use App\Database\Functions\FnMarkPlatformInvitationAccepted;
+use App\Database\Functions\GetPlatformInvitationByTokenHashParams;
+use App\Database\Functions\MarkPlatformInvitationAcceptedParams;
+use StoneScriptPHP\Auth\Actor;
 use StoneScriptPHP\Auth\Invitations\InvitationRecord;
 use StoneScriptPHP\Auth\Invitations\InvitationRepositoryInterface;
 
@@ -38,13 +42,14 @@ class PlatformInvitationRepository implements InvitationRepositoryInterface
         string $tokenHash,
         \DateTimeInterface $expiresAt
     ): InvitationRecord {
-        $rows = FnCreatePlatformInvitation::run(
-            $email,
-            $role,
-            $invitedBy,
-            $tokenHash,
-            $expiresAt->format('Y-m-d H:i:s')
-        );
+        $params = new CreatePlatformInvitationParams();
+        $params->i_email = $email;
+        $params->i_role = $role;
+        $params->i_invited_by = $invitedBy;
+        $params->i_token_hash = $tokenHash;
+        $params->i_expires_at = $expiresAt->format('Y-m-d H:i:s');
+        // The SQL checks the actor itself (scope: system): the platform account, never request input.
+        $rows = FnCreatePlatformInvitation::run($params, Actor::platform());
 
         $model = $rows[0] ?? null;
         if ($model === null) {
@@ -59,7 +64,10 @@ class PlatformInvitationRepository implements InvitationRepositoryInterface
      */
     public function findByTokenHash(string $tokenHash): ?InvitationRecord
     {
-        $rows = FnGetPlatformInvitationByTokenHash::run($tokenHash);
+        $params = new GetPlatformInvitationByTokenHashParams();
+        $params->i_token_hash = $tokenHash;
+        // The visitor holds the token and nothing else: scope public.
+        $rows = FnGetPlatformInvitationByTokenHash::run($params, Actor::publicReader());
         $model = $rows[0] ?? null;
 
         return $model === null ? null : $this->toRecord($model);
@@ -70,7 +78,10 @@ class PlatformInvitationRepository implements InvitationRepositoryInterface
      */
     public function markAccepted(string $id, string $identityId): void
     {
-        FnMarkPlatformInvitationAccepted::run($id, $identityId);
+        $params = new MarkPlatformInvitationAcceptedParams();
+        $params->i_id = $id;
+        $params->i_accepted_by_identity_id = $identityId;
+        FnMarkPlatformInvitationAccepted::run($params, Actor::platform());
     }
 
     private function toRecord(object $model): InvitationRecord

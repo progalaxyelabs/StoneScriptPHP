@@ -221,8 +221,14 @@ final class CheckoutGatewayClient extends GatewayClient
 
     public function callFunction(string $function_name, #[\SensitiveParameter] array $params = []): array
     {
-        $p = array_values($params);
-        $this->calls[] = ['fn' => $function_name, 'params' => $p];
+        // On the wire the framework sends [actor_id, actor_role, ...functionParams]: split the actor pair off so
+        // 'params' stays the function's own parameters, and keep the pair so tests can assert who made the call.
+        $all = array_values($params);
+        if (count($all) < 2 || !is_string($all[0]) || $all[0] === '') {
+            throw new \LogicException("CheckoutGatewayClient: call to {$function_name} carries no actor");
+        }
+        $p = array_slice($all, 2);
+        $this->calls[] = ['fn' => $function_name, 'params' => $p, 'actor' => [$all[0], $all[1]]];
         $plans = [
             'pro_yearly' => ['plan_code' => 'pro_yearly', 'amount_cents' => 499900, 'currency' => 'inr', 'duration_days' => 365],
             'free' => ['plan_code' => 'free', 'amount_cents' => 0, 'currency' => 'INR', 'duration_days' => 30],

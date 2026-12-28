@@ -201,6 +201,11 @@ final class IdentityOnlyRoute extends ProvisionTenantRoute
         return $this->sequence ?? throw new \LogicException('no sequence');
     }
 
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return \StoneScriptPHP\Auth\Access\AccessVerdict::ALLOWED;
+    }
+
     protected function membershipAuthority(): MembershipAuthority
     {
         return $this->authority ?? throw new \LogicException('no authority');

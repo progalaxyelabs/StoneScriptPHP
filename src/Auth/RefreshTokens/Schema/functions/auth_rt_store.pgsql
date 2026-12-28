@@ -5,7 +5,10 @@
 -- reaper; the job does the bulk work).
 -- p_metadata is TEXT (already JSON-encoded) on purpose: one unambiguous wire type.
 -- p_session_expires_at: absolute cap for the whole session (NULL = same as p_expires_at); never slides.
+-- Actor: public (login/refresh mint; the caller is anonymous at that point)
 CREATE OR REPLACE FUNCTION auth_rt_store(
+    p_actor UUID,
+    p_scope TEXT,
     p_token_hash TEXT,
     p_subject TEXT,
     p_purpose TEXT,
@@ -18,6 +21,7 @@ DECLARE
     v_family UUID;
     v_session TIMESTAMPTZ := COALESCE(p_session_expires_at, p_expires_at);
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     DELETE FROM auth_refresh_tokens
     WHERE token_hash IN (
         SELECT t.token_hash FROM auth_refresh_tokens t

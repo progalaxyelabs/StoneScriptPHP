@@ -47,7 +47,7 @@ interface MainTenantStore
      *
      * @throws \RuntimeException
      */
-    public function setMembershipStatus(string $membershipId, string $status): void;
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void;
 
     /**
      * Mirror a status the AUTH service already confirmed into the platform row, with NO last-owner rule (auth is the
@@ -55,7 +55,7 @@ interface MainTenantStore
      *
      * @throws \RuntimeException
      */
-    public function mirrorMembershipStatus(string $membershipId, string $status): void;
+    public function mirrorMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = ''): void;
 
     /** Remember that auth confirmed $status for the membership but the mirror write failed (ids and status only). */
     public function recordMirrorDrift(string $membershipId, string $authStatus): void;

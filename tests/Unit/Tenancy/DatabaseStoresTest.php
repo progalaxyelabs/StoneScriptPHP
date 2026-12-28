@@ -118,7 +118,7 @@ final class DatabaseStoresTest extends TestCase
         $store->clearMirrorDrift(self::MEMBERSHIP);
 
         $this->assertSame([
-            ['tenancy_mirror_membership_status', [self::MEMBERSHIP, 'removed']],
+            ['tenancy_mirror_membership_status', [self::MEMBERSHIP, 'removed', '', '']],
             ['tenancy_record_mirror_drift', [self::MEMBERSHIP, 'removed']],
             ['tenancy_clear_mirror_drift', [self::MEMBERSHIP]],
         ], $this->calls);
@@ -144,7 +144,7 @@ final class DatabaseStoresTest extends TestCase
         $store->setMembershipStatus(self::MEMBERSHIP, 'removed');
         $this->assertNull((new DatabaseMainTenantStore($this->fn()))->findMembership(self::TENANT, self::IDENTITY));
 
-        $this->assertSame(['tenancy_set_membership_status', [self::MEMBERSHIP, 'removed']], $this->calls[1]);
+        $this->assertSame(['tenancy_set_membership_status', [self::MEMBERSHIP, 'removed', '', '', false]], $this->calls[1]);
         $this->expectException(\InvalidArgumentException::class);
         $store->setMembershipStatus(self::MEMBERSHIP, 'deleted');
     }

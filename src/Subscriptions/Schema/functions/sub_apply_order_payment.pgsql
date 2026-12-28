@@ -35,7 +35,10 @@
 --
 -- Lock order (same as sub_reverse_order_payment): subscription row, then the
 -- order row — concurrent deliveries for one tenant serialize.
+-- Actor: system (subscription write path, called by the payment webhook as the platform service account)
 CREATE OR REPLACE FUNCTION sub_apply_order_payment(
+    p_actor UUID,
+    p_scope TEXT,
     p_platform_code VARCHAR,
     p_gateway_order_id VARCHAR,
     p_gateway_payment_id VARCHAR,
@@ -55,6 +58,8 @@ DECLARE
     v_end TIMESTAMPTZ;
     v_payment_row_id INTEGER;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
+
     IF COALESCE(p_gateway_order_id, '') = '' OR COALESCE(p_gateway_payment_id, '') = '' THEN
         RETURN json_build_object('result', 'not_our_order');
     END IF;

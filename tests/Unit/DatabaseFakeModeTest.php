@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace StoneScriptPHP\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use StoneScriptPHP\Auth\Actor;
 use StoneScriptPHP\Database;
 use StoneScriptPHP\TenantDatabaseUnavailableException;
 use StoneScriptDB\GatewayException;
@@ -32,7 +33,7 @@ class DatabaseFakeModeTest extends TestCase
             'get_user' => [['id' => 1, 'name' => 'Ada']],
         ]);
 
-        $rows = Database::fn('get_user', [1]);
+        $rows = Database::fn('get_user', [1], Actor::platform());
 
         $this->assertSame([['id' => 1, 'name' => 'Ada']], $rows);
     }
@@ -45,7 +46,7 @@ class DatabaseFakeModeTest extends TestCase
             },
         ]);
 
-        $rows = Database::fn('get_user', [42]);
+        $rows = Database::fn('get_user', [42], Actor::platform());
 
         $this->assertSame([['id' => 42, 'name' => 'Computed-42']], $rows);
     }
@@ -60,8 +61,8 @@ class DatabaseFakeModeTest extends TestCase
             },
         ]);
 
-        $first = Database::fn('get_next_order_number', []);
-        $second = Database::fn('get_next_order_number', []);
+        $first = Database::fn('get_next_order_number', [], Actor::platform());
+        $second = Database::fn('get_next_order_number', [], Actor::platform());
 
         $this->assertSame([['next_number' => 1001]], $first);
         $this->assertSame([['next_number' => 1002]], $second);
@@ -74,7 +75,7 @@ class DatabaseFakeModeTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage("no fake response is registered for function 'get_orders'");
 
-        Database::fn('get_orders', []);
+        Database::fn('get_orders', [], Actor::platform());
     }
 
     public function test_fake_calls_merge_not_replace(): void
@@ -84,8 +85,8 @@ class DatabaseFakeModeTest extends TestCase
 
         // Both registrations must still be present — the second fake() call
         // must not have wiped the first.
-        $this->assertSame([['id' => 1]], Database::fn('get_user', []));
-        $this->assertSame([['id' => 100]], Database::fn('get_orders', []));
+        $this->assertSame([['id' => 1]], Database::fn('get_user', [], Actor::platform()));
+        $this->assertSame([['id' => 100]], Database::fn('get_orders', [], Actor::platform()));
     }
 
     public function test_fake_re_registering_same_function_overwrites_only_that_key(): void
@@ -93,7 +94,7 @@ class DatabaseFakeModeTest extends TestCase
         Database::fake(['get_user' => [['id' => 1]]]);
         Database::fake(['get_user' => [['id' => 2]]]);
 
-        $this->assertSame([['id' => 2]], Database::fn('get_user', []));
+        $this->assertSame([['id' => 2]], Database::fn('get_user', [], Actor::platform()));
     }
 
     public function test_fake_rejects_non_array_non_closure_response_value(): void
@@ -120,7 +121,7 @@ class DatabaseFakeModeTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Database function call failed');
 
-        Database::fn('create_order', []);
+        Database::fn('create_order', [], Actor::platform());
     }
 
     public function test_closure_throwing_connection_failed_maps_to_tenant_unavailable_exception(): void
@@ -138,7 +139,7 @@ class DatabaseFakeModeTest extends TestCase
 
         $this->expectException(TenantDatabaseUnavailableException::class);
 
-        Database::fn('get_dashboard', []);
+        Database::fn('get_dashboard', [], Actor::platform());
     }
 
     public function test_is_faked_reflects_current_state(): void
@@ -186,7 +187,7 @@ class DatabaseFakeModeTest extends TestCase
             public string $name = '';
         };
 
-        $rows = Database::fn('list_users', []);
+        $rows = Database::fn('list_users', [], Actor::platform());
         $result = Database::result_as_table('list_users', $rows, get_class($testClass));
 
         $this->assertCount(2, $result);
@@ -208,6 +209,6 @@ class DatabaseFakeModeTest extends TestCase
 
         $this->expectException(\Exception::class);
 
-        Database::fn('get_user', []);
+        Database::fn('get_user', [], Actor::platform());
     }
 }

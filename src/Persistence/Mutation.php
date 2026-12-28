@@ -46,13 +46,14 @@ final class Mutation
     public static function run(
         string $function,
         array $params,
+        \StoneScriptPHP\Auth\Actor $actor,
         bool $allowEmpty = false,
         ?string $notFoundMessage = null,
         ?int $exactRows = null,
         ?string $noun = null,
     ): array {
         try {
-            $rows = Database::fn($function, $params);
+            $rows = Database::fn($function, $params, $actor);
         } catch (PersistenceException $e) {
             throw $e;
         } catch (\Throwable $e) {

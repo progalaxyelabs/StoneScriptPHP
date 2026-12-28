@@ -1,10 +1,12 @@
 -- Framework data download: the tables of this database with their columns (partitions are read through their parent).
-CREATE OR REPLACE FUNCTION framework_export_tables()
+-- Actor: system (export job)
+CREATE OR REPLACE FUNCTION framework_export_tables(p_actor UUID, p_scope TEXT)
 RETURNS TABLE (o_table TEXT, o_columns JSONB)
 LANGUAGE plpgsql
 STABLE
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     SELECT c.relname::TEXT,
            jsonb_agg(jsonb_build_object(

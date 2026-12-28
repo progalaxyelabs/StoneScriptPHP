@@ -9,7 +9,10 @@
 -- Same "plain sequential PL/pgSQL statements, not a data-modifying-CTE +
 -- base-table-rescan" shape as complete_export_job() — see that function's
 -- header comment for why the CTE form returns a stale status.
+-- Actor: system (worker reports job failure)
 CREATE OR REPLACE FUNCTION fail_export_job(
+    p_actor UUID,
+    p_scope        TEXT,
     p_job_uuid UUID,
     p_error    TEXT
 )
@@ -26,6 +29,7 @@ DECLARE
     v_applied BOOLEAN := FALSE;
     v_status  TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     UPDATE data_export_jobs
        SET status = 'failed',
            error_detail = p_error,

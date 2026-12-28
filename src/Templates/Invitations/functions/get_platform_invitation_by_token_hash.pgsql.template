@@ -3,7 +3,10 @@
 -- the raw token itself. Called by PlatformInvitationRepository::findByTokenHash()
 -- (via the `php stone generate model` wrapper FnGetPlatformInvitationByTokenHash),
 -- which InvitationCompletionService::complete() depends on.
+-- Actor: public (credential path: the token hash is the credential)
 CREATE OR REPLACE FUNCTION get_platform_invitation_by_token_hash(
+    p_actor UUID,
+    p_scope TEXT,
     i_token_hash TEXT
 )
 RETURNS TABLE (
@@ -20,6 +23,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     RETURN QUERY
     SELECT
         platform_invitations.id,

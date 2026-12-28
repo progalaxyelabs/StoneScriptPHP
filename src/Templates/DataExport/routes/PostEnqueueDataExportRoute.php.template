@@ -108,7 +108,8 @@ class PostEnqueueDataExportRoute implements IRouteHandler
         // NULL) for every property rather than truly omitting unset ones.
         $params->p_max_open_per_requester = (int) ($config['max_open_exports_per_requester'] ?? 5);
 
-        $rows = FnEnqueueDataExportJob::run($params);
+        // The route has already checked who may export; the SQL checks again, as the platform account.
+        $rows = FnEnqueueDataExportJob::run($params, \StoneScriptPHP\Auth\Actor::platform());
         $row = $rows->first();
 
         if ($row === null) {
@@ -180,7 +181,7 @@ class PostEnqueueDataExportRoute implements IRouteHandler
         $params = new \App\Database\Functions\GetIdentityTenantMembershipsParams();
         $params->p_identity_id = $identityId;
 
-        $memberships = \App\Database\Functions\FnGetIdentityTenantMemberships::run($params);
+        $memberships = \App\Database\Functions\FnGetIdentityTenantMemberships::run($params, \StoneScriptPHP\Auth\Actor::platform());
 
         foreach ($memberships as $membership) {
             if (

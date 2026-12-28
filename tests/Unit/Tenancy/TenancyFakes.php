@@ -147,7 +147,7 @@ class FakeAuthority implements MembershipAuthority
     /** @var list<array{string,string}> */
     public array $statusChanges = [];
 
-    public function setMembershipStatus(string $membershipId, string $status): void
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void
     {
         $this->log->add('authority.setStatus:' . $status);
         $this->statusChanges[] = [$membershipId, $status];
@@ -256,7 +256,7 @@ final class FakeMainStore implements MainTenantStore, BuiltinRequestStore
     /** @var array<string,string> membership id => status auth confirmed but was not mirrored */
     public array $drift = [];
 
-    public function mirrorMembershipStatus(string $membershipId, string $status): void
+    public function mirrorMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = ''): void
     {
         if ($this->failMirror) {
             throw new \RuntimeException('main database down');
@@ -280,7 +280,7 @@ final class FakeMainStore implements MainTenantStore, BuiltinRequestStore
         unset($this->drift[$membershipId]);
     }
 
-    public function setMembershipStatus(string $membershipId, string $status): void
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void
     {
         if ($this->failStatusChange) {
             throw new \RuntimeException('main database down');

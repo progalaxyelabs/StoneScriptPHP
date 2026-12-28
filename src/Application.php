@@ -390,6 +390,18 @@ class Application
             $router->use(new RequireApiTokenMiddleware(
                 ExternalAuthRoutes::protectedPaths($authRouteOptions)
             ));
+            // 19.0.0: a tenant token is only as good as the person's current standing. Every request re-checks tenant
+            // usable + membership active + tenant user active (answers kept 5 s). Needs the functions that
+            // `php stone generate tenancy` writes; without them requests are refused (503), never allowed.
+            $tenantAccessConfig = $config['tenant_access'] ?? [];
+            if (($tenantAccessConfig['enabled'] ?? true) !== false) {
+                $router->use(new \StoneScriptPHP\Auth\Middleware\TenantAccessMiddleware(
+                    new \StoneScriptPHP\Auth\Access\AccessCheck(
+                        new \StoneScriptPHP\Auth\Access\DatabaseAccessReader(),
+                        (int) ($tenantAccessConfig['ttl_seconds'] ?? \StoneScriptPHP\Auth\Access\AccessCheck::DEFAULT_TTL_SECONDS)
+                    )
+                ));
+            }
         }
 
         // §5.2 URL-echo enforcement (framework-spec.md §5.2): url.tenantId MUST

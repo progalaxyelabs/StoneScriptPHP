@@ -4,7 +4,10 @@
 -- This column changes ONLY through provisioning and removal; subscription states never touch it.
 -- Guards: a provisioned tenant is never marked provisioning_failed by a failed retry, and `provisioned`
 -- is reachable only from provisioning/provisioned (or an unset legacy row).
+-- Actor: system
 CREATE OR REPLACE FUNCTION tenancy_set_tenant_status(
+    p_actor UUID,
+    p_scope        TEXT,
     p_tenant_id UUID,
     p_status TEXT
 )
@@ -13,6 +16,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     v_current TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     IF p_status NOT IN ('provisioning', 'provisioned', 'provisioning_failed', 'deprovisioning', 'deprovisioned') THEN
         RAISE EXCEPTION 'invalid_tenant_provisioning_status: %', p_status;
     END IF;

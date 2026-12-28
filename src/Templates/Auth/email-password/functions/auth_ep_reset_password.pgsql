@@ -4,7 +4,10 @@
 --   o_status  reset    the token was valid; the password is changed (the token is used up)
 --             expired  the token exists but has expired (it is deleted, nothing else changes)
 --             invalid  no such token
+-- Actor: public (the reset token is the credential; the caller is anonymous)
 CREATE OR REPLACE FUNCTION auth_ep_reset_password(
+    p_actor UUID,
+    p_scope TEXT,
     p_token_hash TEXT,
     p_password_hash TEXT
 ) RETURNS TABLE (
@@ -15,6 +18,7 @@ DECLARE
     v_user_id INTEGER;
     v_expires TIMESTAMPTZ;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     DELETE FROM password_reset_tokens t
     WHERE t.token = p_token_hash
     RETURNING t.user_id, t.expires_at INTO v_user_id, v_expires;

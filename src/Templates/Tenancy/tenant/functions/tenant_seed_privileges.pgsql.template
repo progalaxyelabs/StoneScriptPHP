@@ -4,7 +4,10 @@
 -- p_grants is a JSON object {"owner": ["tenant.manage", ...], "cashier": [...]}. Idempotent: rows already present
 -- are kept, none are removed. Role and privilege codes are validated. The caller (provisioning) refuses to finish a
 -- tenant whose owner role has no privileges.
+-- Actor: system
 CREATE OR REPLACE FUNCTION tenant_seed_privileges(
+    p_actor UUID,
+    p_scope        TEXT,
     p_grants TEXT,
     p_check_role TEXT
 )
@@ -17,6 +20,7 @@ DECLARE
     v_role TEXT;
     v_priv TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     v_grants := COALESCE(NULLIF(BTRIM(p_grants), ''), '{}')::JSONB;
     IF jsonb_typeof(v_grants) <> 'object' THEN
         RAISE EXCEPTION 'invalid_privilege_seed: expected a JSON object';

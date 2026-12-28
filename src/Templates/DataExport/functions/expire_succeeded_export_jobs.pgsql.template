@@ -11,7 +11,11 @@
 -- this sweep actually running) — this function's job is proactive cleanup
 -- so plaintext exports containing PII do not accumulate on disk
 -- indefinitely, not the user-facing 404/410 decision.
-CREATE OR REPLACE FUNCTION expire_succeeded_export_jobs()
+-- Actor: system (retention sweep)
+CREATE OR REPLACE FUNCTION expire_succeeded_export_jobs(
+    p_actor UUID,
+    p_scope        TEXT
+)
 RETURNS TABLE (
     o_job_uuid     UUID,
     o_artifact_ref TEXT
@@ -21,6 +25,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     UPDATE data_export_jobs
        SET status = 'expired'

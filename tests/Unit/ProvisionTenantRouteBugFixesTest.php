@@ -446,7 +446,7 @@ final class ProvisionTenantRouteBugFixesTest extends TestCase
         $this->assertTrue($provisioner->provisionCalled);
     }
 
-    /** N1: an auth version that does not send it omits is_tenant_owner → "can't tell": retryable 503, no replay, no build. */
+    /** N1: an auth version that omits is_tenant_owner → "can't tell": retryable 503, no replay, no build. */
     public function test_legacy_membership_row_without_is_tenant_owner_fails_closed_with_503(): void
     {
         $this->authenticatedUser();

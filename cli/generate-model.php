@@ -605,6 +605,21 @@ $type_map = [
 list($typed_input_params, $input_params) = get_input_params($matches[4], $type_map, $parsed_fn_name);
 $input_param_specs = get_input_param_specs($matches[4], $type_map, $parsed_fn_name);
 assert_nullability_double_checked($matches[4], $input_param_specs, $parsed_fn_name);
+
+// ACTOR CONTRACT: every database function starts with (p_actor, p_scope) and checks them
+// itself before doing anything (the layer above having checked is never a reason to skip). The framework
+// puts them on the wire from the Actor the caller passes (Database::fn), so they are NOT ordinary params of
+// the generated wrapper. A function without them cannot be called through the framework: refuse to generate.
+if (
+    count($input_param_specs) < 2
+    || $input_param_specs[0]['name'] !== 'p_actor'
+    || $input_param_specs[1]['name'] !== 'p_scope'
+) {
+    fwrite(STDERR, "Error: function '{$parsed_fn_name}' must declare p_actor and p_scope as its first two parameters.\n");
+    fwrite(STDERR, "The framework sends the acting identity (or service account) and role first on every call; the function checks them itself.\n");
+    exit(1);
+}
+array_splice($input_param_specs, 0, 2);
 list($output_params, $is_return_table) = get_output_params($matches[4], $matches[6], $type_map);
 
 $sql_fn_name = strtolower($matches[2]);
@@ -678,7 +693,7 @@ if ($has_params) {
 $lines[] = "class $fn_class_name";
 $lines[] = '{';
 
-$run_arg = $has_params ? "$params_class_name \$params" : '';
+$run_arg = ($has_params ? "$params_class_name \$params, " : '') . '\\StoneScriptPHP\\Auth\\Actor $actor';
 
 $lines[] = '    /**';
 $lines[] = '     * @return ' . ($is_return_table ? "TypedArray<$model_class_name>" : $model_class_name);
@@ -689,14 +704,14 @@ $lines[] = '        $function_name = ' . "'" . $sql_fn_name . "'" . ';';
 if ($mutation !== null) {
     $mut_opts = $mutation['allow_empty'] ? ', allowEmpty: true' : '';
     if ($has_params) {
-        $lines[] = '        $rows = Database::mutateTyped($function_name, $params' . $mut_opts . ');';
+        $lines[] = '        $rows = Database::mutateTyped($function_name, $params, $actor' . $mut_opts . ');';
     } else {
-        $lines[] = '        $rows = Database::mutate($function_name, []' . $mut_opts . ');';
+        $lines[] = '        $rows = Database::mutate($function_name, [], $actor' . $mut_opts . ');';
     }
 } elseif ($has_params) {
-    $lines[] = '        $rows = Database::fnTyped($function_name, $params);';
+    $lines[] = '        $rows = Database::fnTyped($function_name, $params, $actor);';
 } else {
-    $lines[] = '        $rows = Database::fn($function_name, []);';
+    $lines[] = '        $rows = Database::fn($function_name, [], $actor);';
 }
 $hydrate_call = 'Database::' . ($is_return_table ? 'result_as_typed_table' : 'result_as_object') . '($function_name, $rows, ' . $model_class_name . '::class)';
 if ($mutation !== null) {

@@ -90,7 +90,7 @@ class SelectTenantRoute extends BaseExternalAuthRoute
         return $this->tenantSessionResponse(
             $identityId,
             $membership,
-            ['email' => $user->email ?? null, 'display_name' => $user->display_name ?? null],
+            ['email' => $user->email ?? null, 'display_name' => $user->display_name ?? null, 'auth_time' => \StoneScriptPHP\Auth\IdentityRevocationFeed::signInTime($user->customClaims ?? [])],
             'Tenant selected'
         );
     }

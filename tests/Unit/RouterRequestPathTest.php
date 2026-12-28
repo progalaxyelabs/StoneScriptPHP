@@ -50,7 +50,7 @@ class RouterRequestPathTest extends TestCase
         $_SERVER['REQUEST_METHOD'] = 'GET';
         $_SERVER['REQUEST_URI'] = $uri;
         $router = new Router();
-        $router->get('/api/admin/items', RequestPathProbeRoute::class);
+        $router->get('/api/admin/items', RequestPathProbeRoute::class, [], true);
         return $router->dispatch();
     }
 

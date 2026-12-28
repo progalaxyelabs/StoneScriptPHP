@@ -18,7 +18,7 @@ final class DatabaseTenantRoleStore implements TenantRoleStore
     /** @param callable(string,array):array|null $fn Database::fn-shaped caller (injectable for tests). */
     public function __construct(?callable $fn = null)
     {
-        $this->fn = $fn ?? Database::fn(...);
+        $this->fn = $fn ?? static fn (string $f, array $a): array => Database::fn($f, $a, \StoneScriptPHP\Auth\Actor::platform());
     }
 
     public function roleGrants(string $identityId): array

@@ -538,6 +538,7 @@ final class TenantExportTest extends TestCase
                 ['o_table' => 'sessions', 'o_columns' => '[{"name":"id","type":"int4"}]'],
             ];
             file_put_contents($autoload, (string) file_get_contents($autoload)
+                . 'putenv(' . var_export('PLATFORM_ACTOR_ID=' . getenv('PLATFORM_ACTOR_ID'), true) . ");\n"   // the CLI runs as the platform service account
                 . '\StoneScriptPHP\Database::fake(["framework_export_tables" => ' . var_export($rows, true) . "]);\n"
                 . 'class AppExport extends \StoneScriptPHP\Tenancy\Export\TenantExportRoute {'
                 . ' protected function excludedColumns(): array { return ["items.notes"]; } }' . "\n"

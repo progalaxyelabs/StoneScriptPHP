@@ -1,10 +1,18 @@
-CREATE OR REPLACE FUNCTION sub_get_plan(p_platform_code TEXT, p_plan_code TEXT)
+-- Actor: public (credential-free plan catalogue read; the framework calls it as platform or public_reader)
+CREATE OR REPLACE FUNCTION sub_get_plan(
+    p_actor UUID,
+    p_scope TEXT,
+    p_platform_code TEXT,
+    p_plan_code TEXT
+)
 RETURNS JSON
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_plan RECORD;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
+
     SELECT id, platform_code, plan_code, display_name, amount_cents, currency, duration_days
     INTO v_plan
     FROM subscription_plans

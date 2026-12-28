@@ -1,4 +1,5 @@
 -- package: progalaxyelabs/stonescriptphp v10.0.0
+-- Actor: system (subscription write path; admin activation calls it as the platform service account)
 -- StoneScriptPHP :: Subscriptions :: functions :: sub_activate
 --
 -- 2026-09-17 FIX (safe-by-default idempotent payment-capture primitive;
@@ -105,6 +106,8 @@
 -- index-side reconciliation (duplicate-data guard before the constraint
 -- is added, and the canonical key rationale).
 CREATE OR REPLACE FUNCTION sub_activate(
+    p_actor UUID,
+    p_scope TEXT,
     p_platform_code VARCHAR,
     p_tenant_id TEXT,
     p_plan_code VARCHAR,
@@ -125,8 +128,11 @@ DECLARE
     v_payment_id INTEGER;
     v_already_applied BOOLEAN := false;
     v_existing_tenant_id UUID;
-    v_tid UUID := sub_tenant_uuid(p_tenant_id);
+    v_tid UUID;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
+    v_tid := _sub_tenant_uuid(p_actor, p_scope, p_tenant_id);
+
     IF v_tid IS NULL THEN
         RAISE EXCEPTION 'sub_activate: tenant_id % is not a uuid', p_tenant_id;
     END IF;

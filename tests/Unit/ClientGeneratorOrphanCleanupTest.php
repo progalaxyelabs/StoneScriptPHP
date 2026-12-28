@@ -155,7 +155,7 @@ class ClientGeneratorOrphanCleanupTest extends TestCase
     public function test_handles_multiple_flat_services_each_with_multiple_orphans(): void
     {
         // Simulate a platform with many services: 8 services × 7 other services = 56 orphans (subset)
-        $services = ['admin', 'ats', 'finance', 'group'];
+        $services = ['admin', 'ats', 'finance', 'reports'];
         foreach ($services as $svc) {
             $this->mkdir($svc);
             $this->writeJson("$svc/package.json", ['name' => "test-api-{$svc}-client"]);

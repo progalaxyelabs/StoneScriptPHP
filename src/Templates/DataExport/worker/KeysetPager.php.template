@@ -86,7 +86,7 @@ final class KeysetPager
         $total = 0;
 
         while (true) {
-            $rows = array_values(Database::fn($function, [$scopeValue, $afterKey, $batchSize]));
+            $rows = array_values(Database::fn($function, [$scopeValue, $afterKey, $batchSize], \StoneScriptPHP\Auth\Actor::platform()));
             if ($rows === []) {
                 break;
             }

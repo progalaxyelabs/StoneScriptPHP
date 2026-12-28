@@ -66,7 +66,7 @@ final class GeneratorSchemaLayoutTest extends TestCase
 
     public function test_generate_model_prefers_the_nested_main_copy_in_a_mixed_layout(): void
     {
-        $fn = fn(string $name) => "CREATE OR REPLACE FUNCTION $name(p_id INT)\nRETURNS TABLE(id INT) AS $$\nBEGIN\nRETURN QUERY SELECT p_id;\nEND;\n$$ LANGUAGE plpgsql;\n";
+        $fn = fn(string $name) => "CREATE OR REPLACE FUNCTION $name(p_actor UUID, p_scope TEXT, p_id INT)\nRETURNS TABLE(id INT) AS $$\nBEGIN\nRETURN QUERY SELECT p_id;\nEND;\n$$ LANGUAGE plpgsql;\n";
         $this->project->write('src/postgresql/functions/probe.pgsql', $fn('flat_probe'));
         $this->project->write('src/postgresql/main/postgresql/functions/probe.pgsql', $fn('nested_probe'));
         [$code, $out] = $this->project->stone(['generate', 'model', 'probe.pgsql']);

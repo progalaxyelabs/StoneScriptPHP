@@ -1,4 +1,7 @@
+-- Actor: public (Google login upsert; the visitor is anonymous at that point, the platform service account calls it)
 CREATE OR REPLACE FUNCTION upsert_oauth_user(
+    p_actor UUID,
+    p_scope TEXT,
     i_provider TEXT,
     i_provider_user_id TEXT,
     i_email TEXT,
@@ -22,6 +25,7 @@ AS $$
 DECLARE
     v_user_id INT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     -- Insert or update user
     INSERT INTO oauth_users (
         provider,

@@ -76,7 +76,7 @@ final class RequestLogRetention
     /** Default purge: one rl_purge_request_logs call against the MAIN database. */
     public static function callSqlFunction(int $days, int $batch): int
     {
-        $rows = self::onMain(static fn(): array => Database::fn('rl_purge_request_logs', [$days, $batch]));
+        $rows = self::onMain(static fn(): array => Database::fn('rl_purge_request_logs', [$days, $batch], \StoneScriptPHP\Auth\Actor::platform()));
         $first = $rows[0] ?? null;
         $n = is_array($first) ? ($first['o_deleted'] ?? reset($first)) : (is_object($first) ? ($first->o_deleted ?? 0) : 0);
         return (int) $n;

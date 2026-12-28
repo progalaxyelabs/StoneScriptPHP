@@ -158,7 +158,7 @@ function auditTrailMigration(string $src, string $dir): void
     auditTrailCopy($src, $dir . DIRECTORY_SEPARATOR . gmdate('Ymd_His') . '_framework_audit_erase_after.pgsql');
 }
 
-$functions = ['framework_audit_ensure_partition', 'framework_audit_attach_month', 'framework_audit_pk_columns', 'framework_audit_is_secret', 'framework_audit_blank_row', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
+$functions = ['_framework_audit_ensure_partition', '_framework_audit_attach_month', '_framework_audit_pk_columns', '_framework_audit_is_secret', '_framework_audit_blank_row', '_framework_audit_append', '_framework_audit_delete', '_framework_audit_erase_expired', 'framework_audit_append', 'framework_audit_delete', 'framework_audit_restore', 'framework_audit_query', 'framework_audit_erase_expired'];
 $refused = 0;
 echo "Generating the framework audit trail...\n";
 foreach ($targets as $scope => [$tables, $fns]) {
@@ -172,7 +172,7 @@ foreach ($targets as $scope => [$tables, $fns]) {
     }
     auditTrailCopy($templatesPath . 'tables/framework_audit_records.pgsql.template', $ours);
     // Platform-owned: where this platform adds / exempts secret columns. Created once, never refreshed.
-    auditTrailCopy($templatesPath . 'functions/framework_audit_secret_overrides.pgsql.template', $fns . DIRECTORY_SEPARATOR . 'framework_audit_secret_overrides.pgsql');
+    auditTrailCopy($templatesPath . 'functions/_framework_audit_secret_overrides.pgsql.template', $fns . DIRECTORY_SEPARATOR . '_framework_audit_secret_overrides.pgsql');
     foreach ($functions as $fn) {
         auditTrailCopy($templatesPath . "functions/{$fn}.pgsql.template", $fns . DIRECTORY_SEPARATOR . $fn . '.pgsql', $update);
     }

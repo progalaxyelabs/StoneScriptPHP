@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace StoneScriptPHP\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use StoneScriptPHP\Auth\Actor;
 use StoneScriptPHP\Binding\TypedArray;
 use StoneScriptPHP\Database;
 
@@ -41,7 +42,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             return true;
         }, E_USER_DEPRECATED);
 
-        $result = Database::fn('typed_boundary_test_fn', [123, ['a', 'b', 'c']]);
+        $result = Database::fn('typed_boundary_test_fn', [123, ['a', 'b', 'c']], Actor::platform());
         restore_error_handler();
 
         $this->assertNotEmpty($deprecations, 'a raw non-empty array data param must emit an E_USER_DEPRECATED notice');
@@ -65,7 +66,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             return true;
         }, E_USER_DEPRECATED);
 
-        Database::fn('typed_boundary_test_fn', [123, []]);
+        Database::fn('typed_boundary_test_fn', [123, []], Actor::platform());
         restore_error_handler();
 
         $this->assertSame(0, $deprecationCount, 'an empty array ([]) is exempt — it is indistinguishable from "no elements"');
@@ -83,7 +84,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             return true;
         }, E_USER_DEPRECATED);
 
-        Database::fn('typed_boundary_test_fn', [1, 'x', 9.5, true, null]);
+        Database::fn('typed_boundary_test_fn', [1, 'x', 9.5, true, null], Actor::platform());
         restore_error_handler();
 
         $this->assertSame(0, $deprecationCount);
@@ -106,7 +107,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
         }, E_USER_DEPRECATED);
 
         $typed = new TypedArray('string', ['x', 'y']);
-        Database::fn('typed_boundary_test_fn', [42, $typed]);
+        Database::fn('typed_boundary_test_fn', [42, $typed], Actor::platform());
         restore_error_handler();
 
         $this->assertSame(0, $deprecationCount, 'a TypedArray data param is the sanctioned path — no deprecation');
@@ -134,7 +135,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             public int $p_b = 7;
         };
 
-        Database::fnTyped('create_widget', $params);
+        Database::fnTyped('create_widget', $params, Actor::platform());
 
         $this->assertSame(['hello', 'A1', 7], $received);
     }
@@ -159,7 +160,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             }
         };
 
-        Database::fnTyped('create_widget_with_rows', $params);
+        Database::fnTyped('create_widget_with_rows', $params, Actor::platform());
 
         $this->assertSame('widget', $received[0]);
         $this->assertIsString($received[1]);
@@ -182,7 +183,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             public int $p_b = 1;
         };
 
-        Database::fnTyped('create_widget', $params);
+        Database::fnTyped('create_widget', $params, Actor::platform());
 
         $this->assertSame([null, 'A1', 1], $received);
     }
@@ -204,7 +205,7 @@ final class DatabaseTypedBoundaryTest extends TestCase
             },
         ]);
 
-        Database::fn('typed_boundary_test_fn', [$dto]);
+        Database::fn('typed_boundary_test_fn', [$dto], Actor::platform());
 
         $this->assertIsString($received[0]);
         $this->assertSame(['sku' => 'A1', 'qty' => 2], json_decode($received[0], true));

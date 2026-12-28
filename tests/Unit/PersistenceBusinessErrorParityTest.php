@@ -71,7 +71,7 @@ final class PersistenceBusinessErrorParityTest extends TestCase
             throw $this->gw($raw);
         }]);
         try {
-            Database::mutate('create_order', ['{}']);
+            Database::mutate('create_order', ['{}'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail('must throw');
         } catch (PersistenceException $e) {
             $r = DbErrorMapper::toResponse($e);
@@ -95,7 +95,7 @@ final class PersistenceBusinessErrorParityTest extends TestCase
             throw $this->gw($wrapped);
         }]);
         try {
-            Database::mutate('create_order', ['{}']);
+            Database::mutate('create_order', ['{}'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail('must throw');
         } catch (PersistenceException $e) {
             $r = DbErrorMapper::toResponse($e);
@@ -111,7 +111,7 @@ final class PersistenceBusinessErrorParityTest extends TestCase
             throw $this->gw('Failed to create order: some internal explosion at line 44');
         }]);
         try {
-            Database::mutate('create_order', ['{}']);
+            Database::mutate('create_order', ['{}'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $r = DbErrorMapper::toResponse($e);
@@ -130,7 +130,7 @@ final class PersistenceBusinessErrorParityTest extends TestCase
             throw $this->gw('duplicate key value violates unique constraint "orders_order_number_key" | DETAIL: Key (order_number)=(ORD-77) already exists.');
         }]);
         try {
-            Database::mutate('update_order', ['{}']);
+            Database::mutate('update_order', ['{}'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail();
         } catch (PersistenceException $e) {
             $response = DbErrorMapper::causeContains($e, 'orders_order_number_key')

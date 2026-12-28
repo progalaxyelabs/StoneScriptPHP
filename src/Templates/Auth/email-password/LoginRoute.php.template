@@ -33,7 +33,7 @@ class LoginRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            $user = Database::fn('auth_ep_find_login', [$this->email])[0] ?? null;
+            $user = Database::fn('auth_ep_find_login', [$this->email], \StoneScriptPHP\Auth\Actor::publicReader())[0] ?? null;
 
             if (!$user) {
                 return new ApiResponse('error', 'Invalid credentials', null, 401);

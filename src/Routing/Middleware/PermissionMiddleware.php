@@ -17,6 +17,10 @@ class PermissionMiddleware implements MiddlewareInterface
      */
     public function __construct(array $requiredPermissions, bool $requireAll = true)
     {
+        // An empty list would let everyone through (every "all of nothing" check is true): a configuration error.
+        if ($requiredPermissions === [] || array_filter($requiredPermissions, static fn ($p) => !is_string($p) || trim($p) === '') !== []) {
+            throw new \InvalidArgumentException('PermissionMiddleware needs at least one non-blank permission name.');
+        }
         $this->requiredPermissions = $requiredPermissions;
         $this->requireAll = $requireAll;
     }

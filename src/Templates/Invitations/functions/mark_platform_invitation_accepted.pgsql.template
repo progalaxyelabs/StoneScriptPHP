@@ -2,7 +2,10 @@
 -- Marks an invitation accepted. Called by PlatformInvitationRepository::markAccepted()
 -- (via the `php stone generate model` wrapper FnMarkPlatformInvitationAccepted),
 -- InvitationCompletionService::complete()'s final step.
+-- Actor: system (state write after token redemption; stricter than public)
 CREATE OR REPLACE FUNCTION mark_platform_invitation_accepted(
+    p_actor UUID,
+    p_scope TEXT,
     i_id UUID,
     i_accepted_by_identity_id UUID
 )
@@ -15,6 +18,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     UPDATE platform_invitations
     SET status = 'accepted',

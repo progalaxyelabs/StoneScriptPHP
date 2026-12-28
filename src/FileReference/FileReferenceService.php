@@ -27,7 +27,8 @@ class FileReferenceService
         string $fileName,
         string $contentType,
         int $size,
-        string $uploadedBy
+        string $uploadedBy,
+        \StoneScriptPHP\Auth\Actor $actor
     ): ?FileReference {
         $result = Database::fn('upsert_file_reference', [
             'p_tenant_id' => $tenantId,
@@ -38,7 +39,7 @@ class FileReferenceService
             'p_content_type' => $contentType,
             'p_size' => $size,
             'p_uploaded_by' => $uploadedBy,
-        ]);
+        ], $actor);
 
         return Database::result_as_single('upsert_file_reference', $result, FileReference::class);
     }
@@ -54,13 +55,14 @@ class FileReferenceService
     public static function getForEntity(
         string $tenantId,
         string $entityType,
-        string $entityId
+        string $entityId,
+        \StoneScriptPHP\Auth\Actor $actor
     ): array {
         $result = Database::fn('get_file_references', [
             'p_tenant_id' => $tenantId,
             'p_entity_type' => $entityType,
             'p_entity_id' => $entityId,
-        ]);
+        ], $actor);
 
         return Database::result_as_table('get_file_references', $result, FileReference::class);
     }
@@ -72,12 +74,12 @@ class FileReferenceService
      * @param string $fileId File UUID
      * @return int Number of affected rows
      */
-    public static function delete(string $tenantId, string $fileId): int
+    public static function delete(string $tenantId, string $fileId, \StoneScriptPHP\Auth\Actor $actor): int
     {
         $result = Database::fn('delete_file_reference', [
             'p_tenant_id' => $tenantId,
             'p_file_id' => $fileId,
-        ]);
+        ], $actor);
 
         if (!empty($result) && isset($result[0]['affected_count'])) {
             return (int) $result[0]['affected_count'];

@@ -6,7 +6,10 @@
 --
 -- Parameters follow the same order as the PHP row array in RequestLogger::writeLog().
 
+-- Actor: public (request logger writes as the platform/public service account; the caller is the request pipeline)
 CREATE OR REPLACE FUNCTION rl_insert_request_log(
+    p_actor UUID,
+    p_scope    TEXT,
     p_request_id    TEXT,
     p_occurred_at   TEXT,
     p_platform_code TEXT,
@@ -30,6 +33,7 @@ AS $$
 DECLARE
     v_id BIGINT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     INSERT INTO request_logs (
         request_id,
         occurred_at,

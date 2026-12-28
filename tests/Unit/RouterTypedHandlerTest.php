@@ -60,7 +60,7 @@ final class RouterTypedHandlerTest extends TestCase
         $method = $ref->getMethod('executeHandler');
         $request = ['input' => $input, 'params' => []];
         if ($declaredRequestClass !== null) {
-            $request['route'] = ['request' => $declaredRequestClass];
+            $request['route'] = ['request' => $declaredRequestClass, 'access' => 'public'];
         }
         return $method->invoke($router, $handler, $request);
     }

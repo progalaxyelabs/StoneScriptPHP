@@ -295,7 +295,7 @@ class SubscriptionRoutes
                 $schemaDir . '/tables/sub_013_subscription_orders.pgsql',
             ]),
             'functions' => new TypedArray('string', [
-                $schemaDir . '/functions/sub_tenant_uuid.pgsql',
+                $schemaDir . '/functions/_sub_tenant_uuid.pgsql',
                 $schemaDir . '/functions/sub_get_status.pgsql',
                 $schemaDir . '/functions/sub_activate.pgsql',
                 $schemaDir . '/functions/sub_list_plans.pgsql',

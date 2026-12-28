@@ -18,7 +18,10 @@
 -- o_applied=true transition. Two ordinary sequential statements avoid this
 -- entirely: PL/pgSQL statements within one function body share the same
 -- transaction and each sees the previous statement's own writes.
+-- Actor: system (worker reports job end)
 CREATE OR REPLACE FUNCTION complete_export_job(
+    p_actor UUID,
+    p_scope        TEXT,
     p_job_uuid    UUID,
     p_artifact_ref TEXT,
     p_expires_at   TIMESTAMPTZ
@@ -36,6 +39,7 @@ DECLARE
     v_applied BOOLEAN := FALSE;
     v_status  TEXT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     UPDATE data_export_jobs
        SET status = 'succeeded',
            artifact_ref = p_artifact_ref,

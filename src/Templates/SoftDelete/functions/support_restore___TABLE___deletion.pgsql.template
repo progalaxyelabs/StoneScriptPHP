@@ -20,7 +20,10 @@
 -- for the same reason every other function here pins it: an unqualified
 -- reference to __TABLE__ must always resolve to the real table, never to a
 -- same-named object earlier in a spoofed search_path.
+-- Actor: system (support-only restore; stricter than a human identity scope)
 CREATE OR REPLACE FUNCTION support_restore___TABLE___deletion(
+    p_actor UUID,
+    p_scope TEXT,
     p___PK_COLUMN__ __PK_TYPE__,
     p_actor_id TEXT DEFAULT NULL
 )
@@ -29,6 +32,7 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     PERFORM set_config('app.actor_id', COALESCE(p_actor_id, ''), true);
 
     UPDATE __TABLE__

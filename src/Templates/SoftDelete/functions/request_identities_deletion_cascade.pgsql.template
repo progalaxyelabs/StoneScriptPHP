@@ -21,7 +21,10 @@
 -- membership of the cascaded tenant, which that trigger does not restrict
 -- (it only guards is_tenant_creator changes and hard DELETEs) — verified
 -- compatible, no changes needed to that trigger.
+-- Actor: self (the identity deletes its own account; subject = p_id)
 CREATE OR REPLACE FUNCTION request_identities_deletion(
+    p_actor UUID,
+    p_scope TEXT,
     p_id UUID,
     p_requested_by TEXT DEFAULT NULL
 )
@@ -36,6 +39,7 @@ DECLARE
     v_email TEXT;
     v_tenant_id UUID;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'user', ARRAY[p_id], NULL, NULL);
     -- "Who" — see request_<table>_deletion.pgsql.template's comment on why
     -- this must be set explicitly, not left to the caller's own context.
     -- Applies to every write in this transaction, including the cascaded

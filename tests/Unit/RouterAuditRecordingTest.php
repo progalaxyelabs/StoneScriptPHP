@@ -128,7 +128,7 @@ final class RouterAuditRecordingTest extends TestCase
         $this->exec(new RouterAuditLegacyRoute(), [
             'method' => 'POST',
             'path' => '/widgets',
-            'route' => ['pattern' => '/widgets'],
+            'route' => ['pattern' => '/widgets'], 'authenticated' => true,
             'input' => [],
             'params' => [],
         ]);
@@ -150,7 +150,7 @@ final class RouterAuditRecordingTest extends TestCase
         $this->exec(new RouterAuditLegacyRouteNoBag(), [
             'method' => 'POST',
             'path' => '/widgets',
-            'route' => ['pattern' => '/widgets'],
+            'route' => ['pattern' => '/widgets'], 'authenticated' => true,
             'input' => [],
             'params' => [],
         ]);
@@ -170,7 +170,7 @@ final class RouterAuditRecordingTest extends TestCase
         $this->exec(new RouterAuditTypedRoute(), [
             'method' => 'DELETE',
             'path' => '/widgets/7',
-            'route' => ['pattern' => '/widgets/{id}'],
+            'route' => ['pattern' => '/widgets/{id}'], 'authenticated' => true,
             'input' => ['id' => 7],
             'params' => [],
         ]);
@@ -191,7 +191,7 @@ final class RouterAuditRecordingTest extends TestCase
         $this->exec(new RouterAuditLegacyRoute(), [
             'method' => 'GET',
             'path' => '/widgets',
-            'route' => ['pattern' => '/widgets'],
+            'route' => ['pattern' => '/widgets'], 'authenticated' => true,
             'input' => [],
             'params' => [],
         ]);

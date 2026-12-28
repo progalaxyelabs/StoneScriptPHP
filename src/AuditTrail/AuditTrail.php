@@ -40,8 +40,8 @@ use function log_error;
  * raw DELETE.
  *
  * Secret columns (password hashes, tokens, API keys, OAuth tokens and client secrets, TOTP secrets: decided by
- * `framework_audit_is_secret` in the database, default name patterns plus the platform's
- * `framework_audit_secret_overrides`) are recorded as the text "[blanked]" in deleted rows and in update old/new pairs,
+ * `_framework_audit_is_secret` in the database, default name patterns plus the platform's
+ * `_framework_audit_secret_overrides`) are recorded as the text "[blanked]" in deleted rows and in update old/new pairs,
  * never by value. restore() puts such a column back as NULL and lists it in {@see AuditRemoval::$blankedColumns}.
  *
  * Reading audit records ({@see query()}) is allowed ONLY to the tenant's owner ({@see AuditOwnerVerifier}); every
@@ -77,7 +77,7 @@ final class AuditTrail
     public function __construct(?callable $call = null, ?callable $routedTenant = null)
     {
         $this->call = $call ?? static function (?string $tenant, string $fn, array $args): array {
-            $work = static fn (): array => Database::fn($fn, $args);
+            $work = static fn (): array => Database::fn($fn, $args, \StoneScriptPHP\Auth\Actor::platform());
             if (!Database::isGatewayMode()) {
                 return $work(); // direct / pgandroid / fake: one database, nothing to route
             }

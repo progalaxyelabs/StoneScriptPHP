@@ -16,11 +16,11 @@ $params = json_decode($argv[2], true);
 $mode = $argv[3] ?? 'catch';
 
 if ($mode === 'uncaught') {
-    \StoneScriptPHP\Database::fn($fn, $params);
+    \StoneScriptPHP\Database::fn($fn, $params, \StoneScriptPHP\Auth\Actor::platform());
     exit(0);
 }
 try {
-    \StoneScriptPHP\Database::fn($fn, $params);
+    \StoneScriptPHP\Database::fn($fn, $params, \StoneScriptPHP\Auth\Actor::platform());
     echo "E2E_RESULT:" . json_encode(['ok' => true]) . "\n";
 } catch (\Throwable $e) {
     $gw = null;

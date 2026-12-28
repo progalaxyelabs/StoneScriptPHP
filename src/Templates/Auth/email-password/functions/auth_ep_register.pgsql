@@ -3,7 +3,10 @@
 -- Emails are unique case-insensitively (login looks them up case-insensitively): the check runs under a
 -- transaction lock on the lower-cased email, so two concurrent registrations of the same address (in any case)
 -- cannot both succeed. ON CONFLICT stays as the last guard for the exact-case unique index.
+-- Actor: public (sign-up; the caller is anonymous at that point)
 CREATE OR REPLACE FUNCTION auth_ep_register(
+    p_actor UUID,
+    p_scope TEXT,
     p_email TEXT,
     p_password_hash TEXT,
     p_display_name TEXT,
@@ -14,6 +17,7 @@ CREATE OR REPLACE FUNCTION auth_ep_register(
 DECLARE
     v_user_id INTEGER;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     PERFORM pg_advisory_xact_lock(hashtext('auth_ep_email:' || lower(p_email)));
     IF EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(p_email)) THEN
         RETURN;

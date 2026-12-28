@@ -45,7 +45,7 @@ final class SubscriptionDb
      */
     public static function callJson(string $fnName, array $params): ?array
     {
-        $rows = Database::fn($fnName, $params);
+        $rows = Database::fn($fnName, $params, \StoneScriptPHP\Auth\Actor::platform());
         $row = $rows[0] ?? null;
         if (is_object($row)) {
             $row = (array) $row;

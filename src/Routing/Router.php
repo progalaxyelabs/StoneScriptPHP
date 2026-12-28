@@ -565,7 +565,7 @@ class Router
 
     /**
      * Canonical form of a request path, or null when the path is ambiguous and must be refused (400).
-     * Decodes percent-encoded unreserved characters (so /api/%70ayroll == /api/group), collapses repeated
+     * Decodes percent-encoded unreserved characters (so /api/%6cedger == /api/ledger), collapses repeated
      * slashes, and refuses encoded slash/backslash, raw backslash and dot segments (raw or encoded).
      */
     public static function canonicalPath(string $path): ?string
@@ -692,8 +692,33 @@ class Router
      * @param array $request
      * @return ApiResponse
      */
+    /**
+     * Deny by default: a route that is not public runs only after an access gate verified the caller. Every gate
+     * leaves its proof on the request (`jwt_claims`, `authenticated` or `user`). A platform that forgot to wire the
+     * gate (or wired it to skip this path) gets a 403 and a log line here, never an open route. Second line of
+     * defence: the gate above having been configured is never a reason for the router to skip its own check.
+     */
+    private function denyUnverifiedRoute(array $request): ?ApiResponse
+    {
+        $route = $request['route'] ?? null;
+        if (!is_array($route) || RouteAccess::isPublicRoute($route)) {
+            return null;
+        }
+        if (!empty($request['jwt_claims']) || ($request['authenticated'] ?? false) === true || !empty($request['user'])) {
+            return null;
+        }
+        log_error('Router: ' . ($request['method'] ?? '?') . ' ' . ($route['pattern'] ?? '?') . ' is not public but no access gate verified the caller: refused (wire an access middleware or declare the route public)');
+        http_response_code(403);
+        return new ApiResponse('error', 'Forbidden', ['error' => 'access_not_enforced'], 403);
+    }
+
     private function executeHandler(string|object $handlerClass, array $request): ApiResponse
     {
+        $denied = $this->denyUnverifiedRoute($request);
+        if ($denied !== null) {
+            return $denied;
+        }
+
         // HEAD must be SAFE BY CONSTRUCTION: answer as a probe (200, headers only, handler NOT run) when the
         // route says `head: 'probe'`, is a streaming route, has a streaming-type handler, or the global
         // default `HEAD_EXECUTES_GET=false` is in force (and the route did not opt back in with 'execute').

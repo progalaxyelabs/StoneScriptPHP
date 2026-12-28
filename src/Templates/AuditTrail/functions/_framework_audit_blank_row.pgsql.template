@@ -9,18 +9,28 @@
 -- Only top-level keys are looked at: a secret nested inside a JSON column is NOT found.
 --   p_kind 'row'     p_data is the whole row as JSON: a secret column's value is replaced
 --   p_kind 'changes' p_data is {column: [old, new]}: each non-NULL element of a secret column's pair is replaced
-CREATE OR REPLACE FUNCTION framework_audit_blank_row(p_schema TEXT, p_table TEXT, p_data JSONB, p_kind TEXT)
+-- Actor: member, else system (passed on from framework_audit_append / framework_audit_delete).
+CREATE OR REPLACE FUNCTION _framework_audit_blank_row(
+    p_actor UUID,
+    p_scope        TEXT,
+    p_schema            TEXT,
+    p_table             TEXT,
+    p_data              JSONB,
+    p_kind              TEXT
+)
 RETURNS JSONB
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_out JSONB := p_data;
     v_key TEXT;
 BEGIN
+    -- helper: takes the scope its caller passed and checks the actor for that scope
+    PERFORM framework_assert_actor(p_actor, p_scope, 'helper', NULL, NULL, NULL);
     IF p_data IS NULL OR jsonb_typeof(p_data) <> 'object' THEN
         RETURN p_data;
     END IF;
     FOR v_key IN SELECT k FROM jsonb_object_keys(p_data) k LOOP
-        CONTINUE WHEN NOT framework_audit_is_secret(p_schema, p_table, v_key);
+        CONTINUE WHEN NOT _framework_audit_is_secret(p_actor, p_scope, p_schema, p_table, v_key);
         IF p_kind = 'changes' THEN
             IF jsonb_typeof(p_data -> v_key) = 'array' THEN
                 v_out := jsonb_set(v_out, ARRAY[v_key], coalesce((

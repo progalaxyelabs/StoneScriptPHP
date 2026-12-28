@@ -105,8 +105,8 @@ final class TenantTeardownRoutesTest extends TestCase
             public function setTenantStatus(string $tenantId, string $status): void { $this->t->status = $status; }
             public function createMembership(string $membershipId, string $tenantId, string $identityId, bool $isTenantOwner, ?string $invitedByIdentityId): void {}
             public function findMembership(string $tenantId, string $identityId): ?array { return null; }
-            public function setMembershipStatus(string $membershipId, string $status): void {}
-            public function mirrorMembershipStatus(string $membershipId, string $status): void {}
+            public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void {}
+            public function mirrorMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = ''): void {}
             public function recordMirrorDrift(string $membershipId, string $authStatus): void {}
             public function clearMirrorDrift(string $membershipId): void {}
             public function listIdentityMemberships(string $identityId): array { return []; }

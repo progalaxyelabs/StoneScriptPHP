@@ -73,7 +73,7 @@ class PostAdminActivateRoute implements IRouteHandler
 
             try {
                 // Look up plan duration
-                $planResult = Database::fn('sub_get_plan', [$this->platform_code, $this->plan_code]);
+                $planResult = Database::fn('sub_get_plan', [$this->platform_code, $this->plan_code], \StoneScriptPHP\Auth\Actor::platform());
                 $planRow = $planResult[0] ?? null;
                 if (is_object($planRow)) {
                     $planRow = (array) $planRow;
@@ -121,7 +121,7 @@ class PostAdminActivateRoute implements IRouteHandler
                     $this->amount_cents ?? 0,
                     '',   // payment_method
                     '{}', // raw_payload
-                ]);
+                ], \StoneScriptPHP\Auth\Actor::platform());
 
                 $row = $result[0] ?? null;
                 if (is_object($row)) {

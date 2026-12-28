@@ -391,7 +391,7 @@ echo "   WARNINGs — that means a configured table wasn't there yet and its\n";
 echo "   capture trigger did NOT attach; create the table and re-run.\n";
 echo "2. Any mutating SQL function that has an acting identity available should\n";
 echo "   set it at the top of the function body:\n";
-echo "     PERFORM set_config('app.actor_id', p_actor_identity_id::text, true);\n";
+echo "     PERFORM set_config('app.actor_id', p_actor::text, true);\n";
 echo "   Left unset -> actor_source='system' (honest for cron/admin/migrate paths).\n";
 echo "3. Re-run this generator with --tables to attach capture to more tables\n";
 echo "   later, or hand-edit the migration if the target table didn't exist yet\n";

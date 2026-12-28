@@ -42,9 +42,9 @@ class ClaimExportJobModel
 
 class FnClaimExportJob
 {
-    public static function run(ClaimExportJobParams $p): array
+    public static function run(ClaimExportJobParams $p, \StoneScriptPHP\Auth\Actor $actor): array
     {
-        return dataExportStubModels(Database::fn('claim_export_job', [$p->p_limit]), ClaimExportJobModel::class);
+        return dataExportStubModels(Database::fn('claim_export_job', [$p->p_limit], $actor), ClaimExportJobModel::class);
     }
 }
 
@@ -57,9 +57,9 @@ class CompleteExportJobParams
 
 class FnCompleteExportJob
 {
-    public static function run(CompleteExportJobParams $p): array
+    public static function run(CompleteExportJobParams $p, \StoneScriptPHP\Auth\Actor $actor): array
     {
-        return Database::fn('complete_export_job', [$p->p_job_uuid, $p->p_artifact_ref, $p->p_expires_at]);
+        return Database::fn('complete_export_job', [$p->p_job_uuid, $p->p_artifact_ref, $p->p_expires_at], $actor);
     }
 }
 
@@ -71,9 +71,9 @@ class FailExportJobParams
 
 class FnFailExportJob
 {
-    public static function run(FailExportJobParams $p): array
+    public static function run(FailExportJobParams $p, \StoneScriptPHP\Auth\Actor $actor): array
     {
-        return Database::fn('fail_export_job', [$p->p_job_uuid, $p->p_error]);
+        return Database::fn('fail_export_job', [$p->p_job_uuid, $p->p_error], $actor);
     }
 }
 
@@ -84,9 +84,9 @@ class ReapStaleExportJobsParams
 
 class FnReapStaleExportJobs
 {
-    public static function run(ReapStaleExportJobsParams $p): array
+    public static function run(ReapStaleExportJobsParams $p, \StoneScriptPHP\Auth\Actor $actor): array
     {
-        return Database::fn('reap_stale_export_jobs', [$p->p_stale_after]);
+        return Database::fn('reap_stale_export_jobs', [$p->p_stale_after], $actor);
     }
 }
 
@@ -97,8 +97,8 @@ class ExpireSucceededExportJobsModel
 
 class FnExpireSucceededExportJobs
 {
-    public static function run(): array
+    public static function run(\StoneScriptPHP\Auth\Actor $actor): array
     {
-        return dataExportStubModels(Database::fn('expire_succeeded_export_jobs', []), ExpireSucceededExportJobsModel::class);
+        return dataExportStubModels(Database::fn('expire_succeeded_export_jobs', [], $actor), ExpireSucceededExportJobsModel::class);
     }
 }

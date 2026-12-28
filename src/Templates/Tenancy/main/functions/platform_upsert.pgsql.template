@@ -3,7 +3,10 @@
 -- `php stone platform:register` calls this with the platform_id the auth service issued; standalone
 -- (builtin) platforms call it once with a locally generated uuid. Idempotent. A row that already holds a
 -- DIFFERENT platform_id is never overwritten silently: that would re-point the platform at another identity.
+-- Actor: system
 CREATE OR REPLACE FUNCTION platform_upsert(
+    p_actor UUID,
+    p_scope        TEXT,
     p_platform_id UUID,
     p_platform_name TEXT,
     p_platform_slug TEXT,
@@ -17,6 +20,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     v_existing UUID;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     IF p_platform_slug IS NULL OR p_platform_slug !~ '^[a-z0-9]+(_[a-z0-9]+)*$' OR char_length(p_platform_slug) > 19 THEN
         RAISE EXCEPTION 'invalid_platform_slug: lower-case words joined by _, at most 19 characters';
     END IF;

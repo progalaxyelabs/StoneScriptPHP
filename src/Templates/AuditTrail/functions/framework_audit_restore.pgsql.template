@@ -6,7 +6,10 @@
 -- violation (a unique key taken since) fails the whole restore. Secret columns were recorded as "[blanked]" and come
 -- back NULL (or their default): o_blanked = {"table": ["column", ...]} names them so the caller can have the user reset
 -- them (e.g. a password). A blanked column that is NOT NULL without a default refuses the whole restore. The delete records themselves are never changed.
+-- Actor: role 'owner', else system (the same who may delete; see framework_audit_delete).
 CREATE OR REPLACE FUNCTION framework_audit_restore(
+    p_actor UUID,
+    p_scope        TEXT,
     p_removal_group UUID,
     p_actor_id      TEXT,
     p_actor_kind    TEXT,
@@ -35,6 +38,8 @@ DECLARE
     v_notnull TEXT;
     v_rec     JSONB;
 BEGIN
+    -- the framework records and reads on behalf of a person (p_actor_id is data): a system function
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     IF p_removal_group IS NULL THEN
         RAISE EXCEPTION 'framework_audit_invalid: removal_group is required';
     END IF;
@@ -46,7 +51,7 @@ BEGIN
     END IF;
 
     -- Partition first, BEFORE this transaction reads the audit table (no lock-order inversion with a concurrent attach).
-    PERFORM framework_audit_ensure_partition(now());
+    PERFORM _framework_audit_ensure_partition(p_actor, p_scope, now());
     PERFORM pg_advisory_xact_lock(hashtext('framework_audit_restore:' || p_removal_group::TEXT));
     IF EXISTS (SELECT 1 FROM framework_audit_records WHERE removal_group = p_removal_group AND action = 'restore') THEN
         RAISE EXCEPTION 'framework_audit_already_restored: %', p_removal_group;
@@ -86,7 +91,7 @@ BEGIN
             RAISE EXCEPTION 'framework_audit_schema_drift: %: the type of column(s) % changed', v_label, v_missing;
         END IF;
 
-        v_pkcols := framework_audit_pk_columns(v_rel);
+        v_pkcols := _framework_audit_pk_columns(p_actor, p_scope, v_rel);
         IF v_pkcols IS NULL THEN
             RAISE EXCEPTION 'framework_audit_schema_drift: table % has no primary key now', v_label;
         END IF;

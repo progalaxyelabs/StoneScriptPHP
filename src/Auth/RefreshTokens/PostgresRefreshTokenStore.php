@@ -190,13 +190,13 @@ final class PostgresRefreshTokenStore implements RotatingRefreshTokenStore
     private static function call(string $function, array $params): array
     {
         if (!Database::isGatewayMode()) {
-            return Database::fn($function, $params);
+            return Database::fn($function, $params, \StoneScriptPHP\Auth\Actor::platform());
         }
         $gw = Database::getGatewayClient();
         $previous = $gw->getTenantId();
         $gw->setTenantId(null); // always the main database
         try {
-            return Database::fn($function, $params);
+            return Database::fn($function, $params, \StoneScriptPHP\Auth\Actor::platform());
         } finally {
             $gw->setTenantId($previous);
         }

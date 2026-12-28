@@ -19,7 +19,10 @@
 -- needs to carry a Postgres interval literal like '30 minutes'). TEXT maps
 -- cleanly to PHP `string` and is cast to INTERVAL once, inside the
 -- function body, via a safe explicit ::interval cast.
+-- Actor: system (worker maintenance)
 CREATE OR REPLACE FUNCTION reap_stale_export_jobs(
+    p_actor UUID,
+    p_scope        TEXT,
     p_stale_after TEXT DEFAULT '30 minutes'
 )
 RETURNS TABLE (
@@ -32,6 +35,7 @@ AS $$
 DECLARE
     v_stale_after INTERVAL := COALESCE(p_stale_after, '30 minutes')::interval;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     RETURN QUERY
     UPDATE data_export_jobs
        SET status = 'failed',

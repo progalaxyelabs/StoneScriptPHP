@@ -35,7 +35,10 @@
 --     - is_new identity          -> seed email-local-part, src='system'
 --     - otherwise (repeat login, provider omitted name, src != 'user')
 --                                 -> keep current name+src
+-- Actor: public (Google login path; anonymous visitor, pure function)
 CREATE OR REPLACE FUNCTION ssp_oauth_resolve_profile(
+    p_actor UUID,
+    p_scope TEXT,
     p_is_new boolean,
     p_email text,
     p_cur_name text,
@@ -55,6 +58,7 @@ DECLARE
     v_source text;
     v_picture text;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     -- picture: provider-owned, refresh on every login, never nulled.
     v_picture := COALESCE(v_provider_picture, p_cur_picture);
 

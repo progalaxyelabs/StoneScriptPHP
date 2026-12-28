@@ -77,7 +77,7 @@ final class TenantTableReader
     /** @param (callable(string, array<int,mixed>):array<int,array<string,mixed>>)|null $call test seam */
     public function __construct(?callable $call = null)
     {
-        $this->call = $call ?? static fn (string $fn, array $args): array => Database::fn($fn, $args);
+        $this->call = $call ?? static fn (string $fn, array $args): array => Database::fn($fn, $args, \StoneScriptPHP\Auth\Actor::platform());
     }
 
     /**

@@ -1,4 +1,7 @@
+-- Actor: public (anonymous visitor analytics; the platform service account only)
 CREATE OR REPLACE FUNCTION ana_insert_event(
+    p_actor UUID,
+    p_scope TEXT,
     p_event_name  TEXT,
     p_event_data  TEXT,
     p_session_id  TEXT,
@@ -14,6 +17,7 @@ AS $$
 DECLARE
     v_id BIGINT;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     INSERT INTO analytics_events (
         event_name,
         event_data,

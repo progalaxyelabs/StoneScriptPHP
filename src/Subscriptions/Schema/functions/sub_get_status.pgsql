@@ -1,11 +1,17 @@
-CREATE OR REPLACE FUNCTION sub_get_status(p_tenant_id TEXT)
+-- Actor: system (main-db status read; the middleware and route call it as the platform service account; no member/role scope in main db)
+CREATE OR REPLACE FUNCTION sub_get_status(
+    p_actor UUID,
+    p_scope TEXT,
+    p_tenant_id TEXT
+)
 RETURNS JSON LANGUAGE plpgsql AS $$
 DECLARE
     v_sub RECORD;
     v_is_active BOOLEAN;
     v_days_remaining INTEGER;
 BEGIN
-    SELECT * INTO v_sub FROM subscriptions WHERE tenant_id::text = sub_tenant_uuid(p_tenant_id)::text;
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
+    SELECT * INTO v_sub FROM subscriptions WHERE tenant_id::text = _sub_tenant_uuid(p_actor, p_scope, p_tenant_id)::text;
     IF NOT FOUND THEN RETURN NULL; END IF;
     -- Cancel-at-period-end: a cancelled subscription stays active until expires_at (paid through that date).
     -- Rule: `trial`, `active` and `cancelled` follow expires_at; `suspended`, `refunded` and

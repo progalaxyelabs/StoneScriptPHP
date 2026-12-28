@@ -1,13 +1,15 @@
 -- Framework data download: admit one download. Returns the new export id, or NULL with the seconds to wait when the
 -- hourly limit is reached or a download is still running (a run older than p_dead_after seconds is taken
 -- as dead: the process was killed before it could record the end).
-CREATE OR REPLACE FUNCTION framework_export_start(p_identity_id TEXT, p_max_per_hour INTEGER, p_dead_after INTEGER)
+-- Actor: system (export job admission; the download route holds the identity check)
+CREATE OR REPLACE FUNCTION framework_export_start(p_actor UUID, p_scope TEXT, p_identity_id TEXT, p_max_per_hour INTEGER, p_dead_after INTEGER)
 RETURNS TABLE (o_export_id BIGINT, o_retry_after INTEGER)
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_wait INTEGER;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     PERFORM pg_advisory_xact_lock(hashtext('framework_data_exports'));
 
     IF EXISTS (SELECT 1 FROM framework_data_exports e

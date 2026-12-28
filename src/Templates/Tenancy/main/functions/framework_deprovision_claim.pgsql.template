@@ -3,7 +3,10 @@
 -- unfinished sibling) is journaled as the holder; every other request id then gets the holder's id back and must stop.
 -- A holder that has FINISHED (its last step `status_deprovisioned` is done / skipped) no longer blocks: the caller has
 -- already returned its original outcome before it reaches the claim.
+-- Actor: system
 CREATE OR REPLACE FUNCTION framework_deprovision_claim(
+    p_actor UUID,
+    p_scope        TEXT,
     p_tenant_id  UUID,
     p_request_id UUID
 )
@@ -14,6 +17,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     v_holder UUID;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     PERFORM pg_advisory_xact_lock(hashtextextended('framework_deprovision:' || p_tenant_id::text, 0));
 
     SELECT j.request_id INTO v_holder

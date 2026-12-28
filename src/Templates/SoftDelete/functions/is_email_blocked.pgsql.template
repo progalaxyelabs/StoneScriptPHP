@@ -23,7 +23,11 @@
 --     having existed live first, so an archive row with purged=false and
 --     no live row is not a state this system produces (defensive default:
 --     doesn't block).
-CREATE OR REPLACE FUNCTION is_email_blocked(p_email TEXT)
+-- Actor: public (anonymous signin/signup check)
+CREATE OR REPLACE FUNCTION is_email_blocked(
+    p_actor UUID,
+    p_scope TEXT,
+    p_email TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -33,6 +37,7 @@ DECLARE
     v_live_deleted_at TIMESTAMPTZ;
     v_live_found BOOLEAN := false;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     IF to_regclass('__EMAIL_TABLE__') IS NOT NULL THEN
         SELECT deleted_at INTO v_live_deleted_at
           FROM __EMAIL_TABLE__

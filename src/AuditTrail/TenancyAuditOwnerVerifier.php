@@ -22,11 +22,14 @@ final class TenancyAuditOwnerVerifier implements AuditOwnerVerifier
     /** @var callable(string, array<int,mixed>):array<mixed> */
     private $call;
 
-    /** @param (callable(string, array<int,mixed>):array<mixed>)|null $call test seam; default Database::fn on the MAIN database */
+    /**
+     * @param (callable(string, array<int,mixed>):array<mixed>)|null $call test seam; default Database::fn on the MAIN
+     *        database, asked as the person themselves (the SQL function answers only about the actor's own ownership)
+     */
     public function __construct(?callable $call = null)
     {
         $this->call = $call ?? static fn (string $fn, array $args): array => (new MainDbScope())->run(
-            static fn (): array => Database::fn($fn, $args)
+            static fn (): array => Database::fn($fn, $args, \StoneScriptPHP\Auth\Actor::identity((string) $args[1]))
         );
     }
 

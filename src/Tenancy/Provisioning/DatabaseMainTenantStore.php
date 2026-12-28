@@ -11,7 +11,7 @@ use StoneScriptPHP\Database;
  * into the platform main database (tenancy_* functions). All calls go through Database::fn, i.e. the
  * gateway; nothing talks to PostgreSQL directly.
  */
-final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestStore, DeprovisionMainStore
+final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestStore, DeprovisionMainStore, PendingMarkStore
 {
     /** @var callable(string,array):array */
     private $fn;
@@ -142,12 +142,12 @@ final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestSt
         return ['id' => (string) self::col($row, 'id'), 'status' => (string) self::col($row, 'status')];
     }
 
-    public function mirrorMembershipStatus(string $membershipId, string $status): void
+    public function mirrorMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = ''): void
     {
         if (!in_array($status, ['active', 'suspended', 'removed'], true)) {
             throw new \InvalidArgumentException('Unknown membership status');
         }
-        $rows = ($this->fn)('tenancy_mirror_membership_status', [$membershipId, $status]);
+        $rows = ($this->fn)('tenancy_mirror_membership_status', [$membershipId, $status, $reason, $actor]);
         if ((int) (self::col($rows[0] ?? [], 'updated') ?? 0) < 1) {
             throw new \RuntimeException('No membership row to mirror the status into');
         }
@@ -163,12 +163,38 @@ final class DatabaseMainTenantStore implements MainTenantStore, BuiltinRequestSt
         ($this->fn)('tenancy_clear_mirror_drift', [$membershipId]);
     }
 
-    public function setMembershipStatus(string $membershipId, string $status): void
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void
     {
         if (!in_array($status, ['active', 'suspended', 'removed'], true)) {
             throw new \InvalidArgumentException('Unknown membership status');
         }
-        ($this->fn)('tenancy_set_membership_status', [$membershipId, $status]);
+        ($this->fn)('tenancy_set_membership_status', [$membershipId, $status, $reason, $actor, $ownerLoginDead]);
+    }
+
+    public function savePending(string $tenantId, string $identityId, string $status, string $reason, string $actor): void
+    {
+        ($this->fn)('tenancy_mark_pending_save', [$tenantId, $identityId, $status, $reason, $actor]);
+    }
+
+    public function listPending(int $limit = 100): array
+    {
+        $out = [];
+        foreach (($this->fn)('tenancy_mark_pending_list', [$limit]) as $row) {
+            $out[] = [
+                'tenant_id' => (string) self::col($row, 'tenant_id'),
+                'identity_id' => (string) self::col($row, 'identity_id'),
+                'status' => (string) self::col($row, 'status'),
+                'reason' => (string) self::col($row, 'reason'),
+                'actor' => (string) self::col($row, 'actor'),
+                'recorded_at' => (string) self::col($row, 'recorded_at'),
+            ];
+        }
+        return $out;
+    }
+
+    public function pendingDone(string $tenantId, string $identityId, string $recordedAt): void
+    {
+        ($this->fn)('tenancy_mark_pending_done', [$tenantId, $identityId, $recordedAt]);
     }
 
     /** Gateway rows carry `o_`-prefixed output columns; tolerate the bare name too. */

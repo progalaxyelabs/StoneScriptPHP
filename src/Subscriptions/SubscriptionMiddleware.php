@@ -399,7 +399,7 @@ class SubscriptionMiddleware implements MiddlewareInterface
         $gw->setTenantId(null); // always the main DB
 
         try {
-            $result = Database::fn('sub_get_status', [$tenantId]);
+            $result = Database::fn('sub_get_status', [$tenantId], \StoneScriptPHP\Auth\Actor::platform());
         } finally {
             $gw->setTenantId($prevTenant);
         }

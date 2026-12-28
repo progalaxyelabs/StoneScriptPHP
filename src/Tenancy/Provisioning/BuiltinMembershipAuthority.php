@@ -109,13 +109,13 @@ final class BuiltinMembershipAuthority implements MembershipAuthority
         return $winner['membership_id'];
     }
 
-    public function setMembershipStatus(string $membershipId, string $status): void
+    public function setMembershipStatus(string $membershipId, string $status, string $reason = '', string $actor = '', bool $ownerLoginDead = false): void
     {
         if (!in_array($status, ['active', 'suspended', 'removed'], true)) {
             throw new ProvisioningException('set_membership_status', 'status must be active, suspended or removed');
         }
         try {
-            $this->main->setMembershipStatus($membershipId, $status);
+            $this->main->setMembershipStatus($membershipId, $status, $reason, $actor, $ownerLoginDead);
         } catch (\Throwable $e) {
             throw new ProvisioningException('set_membership_status', 'Could not change the membership status', $e);
         }

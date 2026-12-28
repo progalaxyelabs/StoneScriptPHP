@@ -1,4 +1,7 @@
+-- Actor: member (tenant data; any active tenant user may attach a file to an entity)
 CREATE OR REPLACE FUNCTION upsert_file_reference(
+    p_actor UUID,
+    p_scope TEXT,
     p_tenant_id VARCHAR(255),
     p_entity_type VARCHAR(100),
     p_entity_id VARCHAR(255),
@@ -21,6 +24,7 @@ RETURNS TABLE (
     created_at TIMESTAMPTZ
 ) AS $$
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'user', NULL, NULL, NULL);
     RETURN QUERY
     INSERT INTO file_references (tenant_id, entity_type, entity_id, file_id, file_name, content_type, size, uploaded_by)
     VALUES (p_tenant_id, p_entity_type, p_entity_id, p_file_id, p_file_name, p_content_type, p_size, p_uploaded_by)

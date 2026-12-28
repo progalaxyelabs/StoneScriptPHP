@@ -47,7 +47,7 @@ class GetSubscriptionPlansRoute implements IRouteHandler
             $gw->setTenantId(null);
 
             try {
-                $result = Database::fn('sub_list_plans', [$platformCode]);
+                $result = Database::fn('sub_list_plans', [$platformCode], \StoneScriptPHP\Auth\Actor::publicReader());
             } finally {
                 $gw->setTenantId($prev);
             }

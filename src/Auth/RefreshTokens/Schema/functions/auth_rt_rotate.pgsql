@@ -9,7 +9,10 @@
 --   unknown  no such token
 -- Undetected parallel use of a stolen token is therefore bounded to ONE extra exchange.
 -- The successor's expiry is capped at the session's absolute cap (session_expires_at), which never slides.
+-- Actor: public (the refresh token is the credential; anonymous caller)
 CREATE OR REPLACE FUNCTION auth_rt_rotate(
+    p_actor UUID,
+    p_scope TEXT,
     p_old_hash TEXT,
     p_new_hash TEXT,
     p_new_expires_at TIMESTAMPTZ,
@@ -25,6 +28,7 @@ DECLARE
     r auth_refresh_tokens%ROWTYPE;
     v_use_grace BOOLEAN := FALSE;
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'service', NULL, NULL, NULL);
     SELECT * INTO r FROM auth_refresh_tokens t WHERE t.token_hash = p_old_hash FOR UPDATE;
     IF NOT FOUND THEN
         RETURN QUERY SELECT 'unknown'::text, NULL::uuid, NULL::text, NULL::text;

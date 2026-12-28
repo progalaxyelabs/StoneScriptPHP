@@ -9,6 +9,7 @@ use StoneScriptPHP\Auth\JwtHandlerInterface;
 use StoneScriptPHP\Auth\CookieHelper;
 use StoneScriptPHP\Auth\CsrfHelper;
 use StoneScriptPHP\Auth\AuthRoutes;
+use StoneScriptPHP\Auth\RefreshClaims;
 use StoneScriptPHP\Auth\RefreshTokens\RefreshRejectedException;
 use StoneScriptPHP\Auth\RefreshTokens\RefreshTokenIssuer;
 use StoneScriptPHP\Auth\RefreshTokens\RotatingRefreshTokenStore;
@@ -45,12 +46,20 @@ class RefreshRoute implements IRouteHandler
 {
     private JwtHandlerInterface $jwtHandler;
 
+    /** @var (callable(array<string,mixed>): (array<string,mixed>|null))|null */
+    private $claimsProvider;
+
     /**
      * @param JwtHandlerInterface|null $jwtHandler Optional JWT handler (defaults to RsaJwtHandler)
+     * @param (callable(array<string,mixed>): (array<string,mixed>|null))|null $claimsProvider Called with the verified
+     *   refresh-token claims; returns the tenant and role claims read NOW from the database, or null when the member is
+     *   gone (refresh refused). It may throw when the database cannot be read (answer 503, the old token stays usable).
+     *   Without a provider the new tokens carry identity fields only: no tenant, no role.
      */
-    public function __construct(?JwtHandlerInterface $jwtHandler = null)
+    public function __construct(?JwtHandlerInterface $jwtHandler = null, ?callable $claimsProvider = null)
     {
         $this->jwtHandler = $jwtHandler ?? new RsaJwtHandler();
+        $this->claimsProvider = $claimsProvider;
     }
 
     /** A refused refresh: HTTP 401 with the stable machine code `invalid_grant` (message unchanged). */
@@ -161,6 +170,26 @@ class RefreshRoute implements IRouteHandler
             $signInTime = $this->jwtHandler->signInTimeOf($refreshToken);
         }
 
+        // 4c. What the person may do is read again, never copied from the old token: a removed or demoted member must
+        // not keep tenant and role through a refresh (the token lives for months). Done BEFORE the old token is marked
+        // used, so an unreadable database is a retryable 503 and the old token stays usable.
+        $fresh = RefreshClaims::identityOnly($payload);
+        if ($this->claimsProvider !== null) {
+            try {
+                $resolved = ($this->claimsProvider)($payload);
+            } catch (\Throwable $e) {
+                log_error('RefreshRoute: claims lookup failed: ' . \StoneScriptPHP\Persistence\LogSanitizer::describe($e));
+                http_response_code(503);
+                return self::refused('Could not check access right now. Try again shortly.', 'token_verifier_unavailable', 503);
+            }
+            if ($resolved === null) {
+                log_info('RefreshRoute: member is gone; refresh refused');
+                http_response_code(401);
+                return self::refused('Invalid or expired refresh token');
+            }
+            $fresh = RefreshClaims::identityOnly($payload) + $resolved;
+        }
+
         // 5. Check token storage (if provided)
         $tokenStorage = AuthRoutes::getTokenStorage();
         if ($tokenStorage !== null) {
@@ -197,9 +226,9 @@ class RefreshRoute implements IRouteHandler
             'sub' => $userId,
         ];
 
-        // Include custom claims from original token (exclude type)
-        foreach ($payload as $key => $value) {
-            if (!in_array($key, ['user_id', 'sub', 'type', 'iat', 'exp', 'iss'])) {
+        // Only identity fields and what the claims provider just read ({@see RefreshClaims}).
+        foreach ($fresh as $key => $value) {
+            if (!in_array($key, ['user_id', 'sub', 'type', 'iat', 'exp', 'iss', 'nbf', 'aud', 'jti', 'purpose'], true)) {
                 $accessTokenPayload[$key] = $value;
             }
         }
@@ -212,14 +241,14 @@ class RefreshRoute implements IRouteHandler
         // 8. Generate new refresh token (rotation)
         $refreshTokenExpiry = $env->JWT_REFRESH_TOKEN_EXPIRY ?? 15552000; // 180 days
 
-        // The identity and tenant claims travel with the rotated token (as RefreshTokenIssuer does), so the
-        // next refresh can still be checked against the turned-off identity list.
+        // The identity claims travel with the rotated token, so the next refresh can still be checked against the
+        // turned-off identity list. Tenant and role are the ones read again above, never the old token's.
         $refreshTokenPayload = [
             'user_id' => $userId,
             'sub' => $userId,
             'type' => 'refresh'
         ];
-        foreach ($payload as $key => $value) {
+        foreach ($fresh as $key => $value) {
             if (!in_array($key, ['user_id', 'sub', 'type', 'iat', 'exp', 'iss', 'nbf', 'aud', 'jti', 'purpose'], true)) {
                 $refreshTokenPayload[$key] = $value;
             }

@@ -439,6 +439,9 @@ class TokenExchangeService
             'email'        => $identityClaims['email'] ?? null,
             'name'         => $identityClaims['name'] ?? null,
             'display_name' => $identityClaims['display_name'] ?? $identityClaims['name'] ?? null,
+            // The person's ORIGINAL sign-in time, not the time of this exchange: a turn-off between the check and the
+            // signing must still cut this token off (the turned-off list compares auth_time, else iat).
+            'auth_time'    => IdentityRevocationFeed::signInTime($identityClaims),
         ];
 
         // Add audience if specified

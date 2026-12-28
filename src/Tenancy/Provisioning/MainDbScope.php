@@ -77,7 +77,7 @@ final class MainDbScope
      */
     public function caller(?callable $call = null): callable
     {
-        $call ??= static fn (string $function, array $args): array => Database::fn($function, $args);
+        $call ??= static fn (string $function, array $args): array => Database::fn($function, $args, \StoneScriptPHP\Auth\Actor::platform());
         return fn (string $function, array $args): array => $this->run(static fn (): array => $call($function, $args));
     }
 }

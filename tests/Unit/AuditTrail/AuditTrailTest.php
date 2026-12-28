@@ -471,6 +471,15 @@ final class AuditTrailTest extends TestCase
         }))->isOwner(self::OWNER, self::TENANT));
     }
 
+    public function test_the_default_owner_check_asks_as_the_person_the_sql_function_answers_for(): void
+    {
+        $sql = (string) file_get_contents(__DIR__ . '/../../../src/Templates/AuditTrail/main/functions/framework_audit_is_tenant_owner.pgsql.template');
+        $php = (string) file_get_contents(__DIR__ . '/../../../src/AuditTrail/TenancyAuditOwnerVerifier.php');
+        $this->assertStringContainsString("framework_assert_actor(p_actor, p_scope, 'user', ARRAY[p_identity_id]", $sql, 'the function handles the user scope, for the identity asked about');
+        $this->assertStringContainsString('Actor::identity((string) $args[1])', $php, 'the identity asked about is the actor');
+        $this->assertStringNotContainsString('Actor::platform()', $php, 'a system actor is refused by a user-scope function (scope_not_handled)');
+    }
+
     public function test_the_read_route_parses_filters_and_is_owner_only(): void
     {
         $this->login(self::OWNER);

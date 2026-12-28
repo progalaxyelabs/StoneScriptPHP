@@ -48,7 +48,7 @@ class GetSubscriptionStatusRoute implements IRouteHandler
             $gw->setTenantId(null);
 
             try {
-                $result = Database::fn('sub_get_status', [$tenantId]);
+                $result = Database::fn('sub_get_status', [$tenantId], \StoneScriptPHP\Auth\Actor::platform());
             } finally {
                 $gw->setTenantId($prev);
             }

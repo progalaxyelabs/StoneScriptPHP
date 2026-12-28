@@ -1,7 +1,8 @@
 -- Framework data download: one page of one table, after the key of the previous page's last row. Ordered by the
 -- primary key (by physical position for a table without one). Every value comes back as text, so no number loses
 -- precision on the way.
-CREATE OR REPLACE FUNCTION framework_export_rows(p_table TEXT, p_after JSONB, p_limit INTEGER)
+-- Actor: system (export job)
+CREATE OR REPLACE FUNCTION framework_export_rows(p_actor UUID, p_scope TEXT, p_table TEXT, p_after JSONB, p_limit INTEGER)
 RETURNS TABLE (o_row JSONB, o_key JSONB)
 LANGUAGE plpgsql
 STABLE
@@ -13,6 +14,7 @@ DECLARE
     v_key   TEXT;
     v_where TEXT := '';
 BEGIN
+    PERFORM framework_assert_actor(p_actor, p_scope, 'system', NULL, NULL, NULL);
     SELECT c.oid INTO v_oid
     FROM pg_class c
     WHERE c.relnamespace = current_schema()::regnamespace

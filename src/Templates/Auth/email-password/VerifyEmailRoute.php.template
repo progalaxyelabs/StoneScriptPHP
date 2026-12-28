@@ -30,7 +30,7 @@ class VerifyEmailRoute implements IRouteHandler
     public function process(): ApiResponse
     {
         try {
-            $user = Database::fn('auth_ep_verify_email', [hash('sha256', $this->token)])[0] ?? null;
+            $user = Database::fn('auth_ep_verify_email', [hash('sha256', $this->token)], \StoneScriptPHP\Auth\Actor::publicReader())[0] ?? null;
             $status = $user['o_status'] ?? 'invalid';
 
             if ($status === 'expired') {

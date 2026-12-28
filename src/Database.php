@@ -46,6 +46,7 @@ class Database
      * @var array<string, mixed>|null
      */
     private static ?array $fakeResponses = null;
+    private static ?\StoneScriptPHP\Auth\Actor $lastActor = null;
 
     private function __construct()
     {
@@ -277,6 +278,13 @@ class Database
     public static function clearFakeMode(): void
     {
         self::$fakeResponses = null;
+        self::$lastActor = null;
+    }
+
+    /** The actor of the most recent call (live or fake). For tests that assert WHO a call ran as. */
+    public static function lastActor(): ?\StoneScriptPHP\Auth\Actor
+    {
+        return self::$lastActor;
     }
 
     private static function get_instance(): Database
@@ -313,10 +321,10 @@ class Database
      *     Generated `Fn*::run()` wrappers for `RETURNS TABLE` functions
      *     already target `result_as_typed_table()`.
      */
-    public static function fn(string $function_name, #[\SensitiveParameter] array $params): array
+    public static function fn(string $function_name, #[\SensitiveParameter] array $params, \StoneScriptPHP\Auth\Actor $actor): array
     {
         $start_time = microtime(true);
-        $data = self::_fn($function_name, $params);
+        $data = self::_fn($function_name, $params, $actor);
         $elapsed_time = microtime(true) - $start_time;
 
         log_debug(__METHOD__ . " Timing: $function_name took $elapsed_time");
@@ -349,9 +357,9 @@ class Database
      *   {@see fn()} returns; consume via result_as_typed_table()/
      *   result_as_object() as usual.
      */
-    public static function fnTyped(string $function_name, #[\SensitiveParameter] object $params): array
+    public static function fnTyped(string $function_name, #[\SensitiveParameter] object $params, \StoneScriptPHP\Auth\Actor $actor): array
     {
-        return self::fn($function_name, self::objectToPositionalParams($params));
+        return self::fn($function_name, self::objectToPositionalParams($params), $actor);
     }
 
     /**
@@ -371,12 +379,13 @@ class Database
     public static function mutate(
         string $function_name,
         array $params,
+        \StoneScriptPHP\Auth\Actor $actor,
         bool $allowEmpty = false,
         ?string $notFoundMessage = null,
         ?int $exactRows = null,
         ?string $noun = null,
     ): array {
-        return \StoneScriptPHP\Persistence\Mutation::run($function_name, $params, $allowEmpty, $notFoundMessage, $exactRows, $noun);
+        return \StoneScriptPHP\Persistence\Mutation::run($function_name, $params, $actor, $allowEmpty, $notFoundMessage, $exactRows, $noun);
     }
 
     /**
@@ -389,6 +398,7 @@ class Database
     public static function mutateTyped(
         string $function_name,
         object $params,
+        \StoneScriptPHP\Auth\Actor $actor,
         bool $allowEmpty = false,
         ?string $notFoundMessage = null,
         ?int $exactRows = null,
@@ -397,6 +407,7 @@ class Database
         return \StoneScriptPHP\Persistence\Mutation::run(
             $function_name,
             self::objectToPositionalParams($params),
+            $actor,
             $allowEmpty,
             $notFoundMessage,
             $exactRows,
@@ -423,8 +434,13 @@ class Database
         return $positional;
     }
 
-    private static function _fn(string $function_name, #[\SensitiveParameter] array $params): array
+    private static function _fn(string $function_name, #[\SensitiveParameter] array $params, \StoneScriptPHP\Auth\Actor $actor): array
     {
+        // The actor travels first on the wire: [actor_id, actor_role, ...params]. It is added HERE, once, so no
+        // caller can send a call without one or put it in a different place. A fake-mode closure still receives
+        // only the function's own params; the actor of the last call is kept for tests (lastActor()).
+        self::$lastActor = $actor;
+
         // Serialize typed/object params to their PG-wire (JSON text) form
         // BEFORE anything else, so both the real transport and fake mode see
         // identical, already-marshalled params — and so call sites stop
@@ -443,7 +459,7 @@ class Database
             }
 
             $transport = self::get_instance()->getTransport();
-            return $transport->callFunction($function_name, $params);
+            return $transport->callFunction($function_name, [...$actor->wireParams(), ...$params]);
         } catch (GatewayException $e) {
             log_debug(__METHOD__ . " Gateway error: " . \StoneScriptPHP\Persistence\LogSanitizer::sanitize($e->getMessage()));
 

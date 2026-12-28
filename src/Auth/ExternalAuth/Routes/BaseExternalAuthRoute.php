@@ -174,6 +174,19 @@ abstract class BaseExternalAuthRoute implements IRouteHandler
     }
 
     /**
+     * The access rule for the person in the tenant (never cached here: a sign-in step reads fresh). Protected: tests
+     * and platforms may override.
+     */
+    /** Sign-in time of the identity token a tenant token is minted from (set by tenantSessionResponse). */
+    protected ?int $sourceSignInTime = null;
+
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return (new \StoneScriptPHP\Auth\Access\AccessCheck(new \StoneScriptPHP\Auth\Access\DatabaseAccessReader(), 0))
+            ->verdict($tenantId, $identityId);
+    }
+
+    /**
      * Platform API token for a tenant carrying ALL the user's known roles (roles[], no role_id) and bound to this
      * platform (platform_code). Same shape for provision-tenant, select-tenant and exchange in the current tenancy flow.
      *
@@ -191,6 +204,8 @@ abstract class BaseExternalAuthRoute implements IRouteHandler
                 'tenant_id' => $tenantId,
                 'email' => $email !== '' ? $email : null,
                 'display_name' => $displayName !== '' ? $displayName : null,
+                // The person's ORIGINAL sign-in time, so the turned-off list still cuts this token off.
+                'auth_time' => $this->sourceSignInTime,
             ], $roles, [
                 'private_key_path' => $this->config->signingPrivateKeyPath,
                 'private_key_passphrase' => $this->config->signingPrivateKeyPassphrase,
@@ -212,7 +227,7 @@ abstract class BaseExternalAuthRoute implements IRouteHandler
      * role is a 403 `no_tenant_role` and no token; a token that cannot be signed is a 500.
      *
      * @param array{membership_id:string,tenant_id:string,tenant_name:string,tenant_slug:?string,tenant_db_name:string} $membership
-     * @param array{email?:?string,display_name?:?string} $profile
+     * @param array{email?:?string,display_name?:?string,auth_time?:?int} $profile
      */
     protected function tenantSessionResponse(string $identityId, array $membership, array $profile, string $message, int $status = 200): ApiResponse
     {
@@ -226,6 +241,18 @@ abstract class BaseExternalAuthRoute implements IRouteHandler
         if ($roles === []) {
             log_warning(static::class . ': member has no known role in the tenant database; refusing');
             return new ApiResponse('error', 'No role in this tenant', ['error' => 'no_tenant_role'], 403);
+        }
+
+        $at = $profile['auth_time'] ?? null;
+        $this->sourceSignInTime = is_int($at) ? $at : null;
+
+        // The one access rule (tenant usable, membership active here, tenant user active), also on the way IN.
+        $verdict = $this->accessVerdict($membership['tenant_id'], $identityId);
+        if ($verdict === \StoneScriptPHP\Auth\Access\AccessVerdict::UNAVAILABLE) {
+            return new ApiResponse('error', 'Access check is temporarily unavailable. Try again shortly.', ['error' => 'access_check_unavailable'], 503);
+        }
+        if (!$verdict->allowed()) {
+            return new ApiResponse('error', 'No active access to this organization', ['error' => 'tenant_access_denied'], 403);
         }
 
         $token = $this->mintTenantToken($identityId, $membership['tenant_id'], $roles, (string) ($profile['email'] ?? ''), (string) ($profile['display_name'] ?? ''));

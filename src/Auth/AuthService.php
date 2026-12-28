@@ -225,7 +225,7 @@ class StandaloneAuth
      */
     public function login(string $email, string $password): array
     {
-        $row = \StoneScriptPHP\Database::fn('auth_sa_find_user_by_email', [$email])[0] ?? null;
+        $row = \StoneScriptPHP\Database::fn('auth_sa_find_user_by_email', [$email], Actor::publicReader())[0] ?? null;
 
         if (!$row) {
             return ['error' => 'Invalid credentials'];
@@ -255,7 +255,7 @@ class StandaloneAuth
     {
         // One call checks and inserts: no row back means the email is already registered.
         $passwordHash = password_hash($password, PASSWORD_BCRYPT);
-        $created = \StoneScriptPHP\Database::fn('auth_sa_create_user', [$email, $passwordHash, $name])[0] ?? null;
+        $created = \StoneScriptPHP\Database::fn('auth_sa_create_user', [$email, $passwordHash, $name], Actor::publicReader())[0] ?? null;
         if (!$created) {
             return ['error' => 'Email already registered'];
         }
@@ -283,7 +283,7 @@ class StandaloneAuth
      */
     public function refresh(string $refreshToken): array
     {
-        $result = \StoneScriptPHP\Database::fn('auth_sa_find_refresh_token_user', [self::tokenHash($refreshToken)])[0] ?? null;
+        $result = \StoneScriptPHP\Database::fn('auth_sa_find_refresh_token_user', [self::tokenHash($refreshToken)], Actor::publicReader())[0] ?? null;
 
         if (!$result) {
             return ['error' => 'Invalid or expired refresh token'];
@@ -309,7 +309,7 @@ class StandaloneAuth
      */
     public function logout(string $refreshToken): array
     {
-        \StoneScriptPHP\Database::fn('auth_sa_delete_refresh_token', [self::tokenHash($refreshToken)]);
+        \StoneScriptPHP\Database::fn('auth_sa_delete_refresh_token', [self::tokenHash($refreshToken)], Actor::publicReader());
 
         return ['success' => true];
     }
@@ -345,7 +345,7 @@ class StandaloneAuth
         $token = bin2hex(random_bytes(32));
         $expiresAt = gmdate('Y-m-d\TH:i:s\Z', time() + $this->refreshTokenTTL);
 
-        \StoneScriptPHP\Database::fn('auth_sa_store_refresh_token', [$user['id'], self::tokenHash($token), $expiresAt]);
+        \StoneScriptPHP\Database::fn('auth_sa_store_refresh_token', [$user['id'], self::tokenHash($token), $expiresAt], Actor::publicReader());
 
         return $token;
     }

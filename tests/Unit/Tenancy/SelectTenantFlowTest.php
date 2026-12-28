@@ -30,6 +30,13 @@ final class RealSelectTenantRoute extends SelectTenantRoute
         return $this->legacy;
     }
 
+    public \StoneScriptPHP\Auth\Access\AccessVerdict $verdict = \StoneScriptPHP\Auth\Access\AccessVerdict::ALLOWED;
+
+    protected function accessVerdict(string $tenantId, string $identityId): \StoneScriptPHP\Auth\Access\AccessVerdict
+    {
+        return $this->verdict;
+    }
+
     protected function membershipAuthority(): MembershipAuthority
     {
         return $this->authority ?? throw new \LogicException('no authority');
@@ -161,6 +168,25 @@ final class SelectTenantFlowTest extends TestCase
         $this->assertSame('https://api.acme.test', $claims['iss']);
         $this->assertSame('card', $claims['token_type']);
         $this->assertSame(600, $claims['exp'] - $claims['iat']);
+    }
+
+    public function test_a_person_who_fails_the_access_rule_gets_no_token(): void
+    {
+        foreach ([
+            [\StoneScriptPHP\Auth\Access\AccessVerdict::USER_INACTIVE, 403, 'tenant_access_denied'],
+            [\StoneScriptPHP\Auth\Access\AccessVerdict::MEMBERSHIP_INACTIVE, 403, 'tenant_access_denied'],
+            [\StoneScriptPHP\Auth\Access\AccessVerdict::TENANT_UNUSABLE, 403, 'tenant_access_denied'],
+            [\StoneScriptPHP\Auth\Access\AccessVerdict::UNAVAILABLE, 503, 'access_check_unavailable'],
+        ] as [$verdict, $code, $error]) {
+            $this->fakeTenantDb([['role' => 'owner', 'privilege' => 'x']]);
+            $route = $this->route($this->member());
+            $route->verdict = $verdict;
+            $res = $route->process();
+            $this->assertSame('error', $res->status, $verdict->value);
+            $this->assertSame($code, $res->code ?? $code);
+            $this->assertSame($error, $res->data['error'] ?? null, $verdict->value);
+            $this->assertArrayNotHasKey('access_token', (array) $res->data);
+        }
     }
 
     public function test_a_signature_made_with_another_key_does_not_verify(): void

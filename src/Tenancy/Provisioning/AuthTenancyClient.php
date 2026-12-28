@@ -55,6 +55,9 @@ final class AuthTenancyClient
 
     private const BASE = '/api/internal';
 
+    /** Header carrying this service's own short-lived token (the person's token stays in Authorization). */
+    public const SERVICE_HEADER = 'X-Service-Authorization';
+
     /** @var callable(string,string,list<string>,?string):array{0:int,1:string} */
     private $transport;
 
@@ -67,7 +70,11 @@ final class AuthTenancyClient
         #[\SensitiveParameter] private readonly ?string $clientId = null,
         #[\SensitiveParameter] private readonly ?string $clientSecret = null,
         ?callable $transport = null,
+        private readonly ?\StoneScriptPHP\Auth\Service\ServiceCredential $service = null,
     ) {
+        if ($service !== null && (($clientId ?? '') !== '' || ($clientSecret ?? '') !== '')) {
+            throw new \InvalidArgumentException('Use the service credential or the shared platform secret, not both');
+        }
         if ($baseUrl === '' || !preg_match('#^https?://#i', $baseUrl)) {
             throw new \InvalidArgumentException('Auth service URL must be an http(s) URL');
         }
@@ -240,6 +247,14 @@ final class AuthTenancyClient
     /** @return list<string> */
     private function credentialHeaders(): array
     {
+        if ($this->service !== null) {
+            try {
+                return [self::SERVICE_HEADER . ': ' . $this->service->bearer()];
+            } catch (\StoneScriptPHP\Auth\Service\ServiceCredentialException $e) {
+                // Nothing was created yet: a retryable refusal, never a half-made tenant.
+                throw new ProvisioningException('auth_credential', $e->getMessage(), null, $e->retryable ? 'auth_unavailable' : null);
+            }
+        }
         if ($this->clientId === null || $this->clientId === '' || $this->clientSecret === null || $this->clientSecret === '') {
             throw new ProvisioningException('auth_credential', 'Platform credential is not configured (PLATFORM_CLIENT_ID / PLATFORM_CLIENT_SECRET); run platform:register');
         }
@@ -251,7 +266,7 @@ final class AuthTenancyClient
      * @param array<string,mixed>|null $body
      * @return array<string,mixed>
      */
-    private function request(string $method, string $path, array $headers, ?array $body): array
+    private function request(string $method, string $path, array $headers, ?array $body, bool $retried = false): array
     {
         $headers[] = 'Accept: application/json';
         $payload = null;
@@ -266,6 +281,14 @@ final class AuthTenancyClient
         } catch (\Throwable) {
             // The transport error text can carry the URL or headers: report only that the call failed.
             throw new ProvisioningException('auth_request', "Auth service request failed ($method $path)");
+        }
+
+        // A 401 with the service token: drop it and sign in once more (key rotated, token revoked early).
+        if ($status === 401 && $this->service !== null && !$retried) {
+            $this->service->invalidate();
+            $headers = array_values(array_filter($headers, static fn (string $h): bool => !str_starts_with($h, self::SERVICE_HEADER . ':') && !str_starts_with($h, 'Accept:') && !str_starts_with($h, 'Content-Type:')));
+            $headers = array_merge($this->credentialHeaders(), $headers);
+            return $this->request($method, $path, $headers, $body, true);
         }
 
         $decoded = json_decode($raw, true);

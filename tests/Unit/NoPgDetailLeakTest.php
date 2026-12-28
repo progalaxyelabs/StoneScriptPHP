@@ -142,7 +142,7 @@ final class NoPgDetailLeakTest extends TestCase
             throw $ge;
         }]);
         try {
-            \StoneScriptPHP\Database::fn('create_user', ['jane.sentinel@example.test']);
+            \StoneScriptPHP\Database::fn('create_user', ['jane.sentinel@example.test'], \StoneScriptPHP\Auth\Actor::platform());
             $this->fail('expected exception');
         } catch (\Exception $e) {
             $this->assertNoSentinel((string) $e, '(string)$e');

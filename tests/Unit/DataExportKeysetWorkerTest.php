@@ -353,7 +353,8 @@ final class DataExportKeysetWorkerTest extends TestCase
                 }
                 if ($function_name === 'export_page_orders') {
                     // a failing page function returns a row without the exported column
-                    return $params[1] === null ? [$this->pageFails ? ['id' => 1] : ['id' => 1, 'note' => 'only row']] : [];
+                    // wire: [actor, scope, scopeValue, afterKey, batch]
+                    return ($params[3] ?? null) === null ? [$this->pageFails ? ['id' => 1] : ['id' => 1, 'note' => 'only row']] : [];
                 }
                 return [];
             }
@@ -403,7 +404,7 @@ final class DataExportKeysetWorkerTest extends TestCase
                     return [['job_uuid' => 'j6', 'export_scope' => 'tenant', 'format' => 'csv', 'requested_by' => 'u1', 'tenant_id' => 't9']];
                 }
                 if ($function_name === 'export_page_orders') {
-                    return $params[1] === null ? [['id' => 1, 'note' => 'only row']] : [];
+                    return ($params[3] ?? null) === null ? [['id' => 1, 'note' => 'only row']] : [];
                 }
                 return [];
             }

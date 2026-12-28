@@ -6,6 +6,7 @@ namespace StoneScriptPHP\Auth\RefreshTokens;
 
 use StoneScriptPHP\Auth\FreshRevocationCheck;
 use StoneScriptPHP\Auth\JwtHandlerInterface;
+use StoneScriptPHP\Auth\RefreshClaims;
 use StoneScriptPHP\Auth\RefreshTokenStore;
 use StoneScriptPHP\Auth\TokenClaims;
 use StoneScriptPHP\Env;
@@ -42,7 +43,8 @@ final class RefreshTokenIssuer
      * @param (callable(array<string,mixed>): (array<string,mixed>|null))|null $claimsProvider
      *   Called on refresh with the verified refresh-token claims; returns the claims for the new
      *   tokens (reload the user, pick up role changes) or null when the subject no longer exists
-     *   (refresh is then rejected). Default: reuse the verified claims.
+     *   (refresh is then rejected). Default: identity fields only ({@see RefreshClaims}); the old token's tenant
+     *   and role are never reused, so a removed or demoted member loses them at the next refresh.
      */
     public function __construct(
         private readonly JwtHandlerInterface $jwt,
@@ -222,6 +224,9 @@ final class RefreshTokenIssuer
                 throw new RefreshRejectedException(RefreshRejectedException::SUBJECT_GONE);
             }
             $claims = $fresh;
+        } else {
+            // No provider: the old tenant and role are never reused (RefreshClaims).
+            $claims = RefreshClaims::identityOnly($claims);
         }
         if ($signInTime !== null) {
             $claims['auth_time'] = $signInTime; // the original sign-in time travels unchanged through every rotation
@@ -266,7 +271,7 @@ final class RefreshTokenIssuer
     }
 
     /**
-     * Logout everywhere / password change / breach response for an already-qualified subject
+     * Logout everywhere / password change / emergency revocation for an already-qualified subject
      * (see {@see qualifiedSubject()}). Prefer {@see revokeAllForUser()}.
      */
     public function revokeAll(string $subject, ?string $purpose = null): int

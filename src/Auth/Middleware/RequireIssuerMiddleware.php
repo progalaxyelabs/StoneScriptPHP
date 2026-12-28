@@ -52,9 +52,11 @@ class RequireIssuerMiddleware implements MiddlewareInterface
         $claims = $request['jwt_claims'];
 
         // Check if issuer_type is present (set by MultiAuthJwtValidator)
-        if (!isset($claims['issuer_type'])) {
-            // If no issuer_type, this is a single-issuer setup - allow through
-            return $next($request);
+        // This middleware was configured to restrict the endpoint to named issuers. A token that does not say which
+        // issuer it came from cannot be shown to be one of them: refuse, never allow through.
+        if (!isset($claims['issuer_type']) || !is_string($claims['issuer_type']) || $claims['issuer_type'] === '') {
+            http_response_code(403);
+            return new ApiResponse('error', 'Forbidden: token does not state its issuer type', ['error' => 'issuer_unknown'], 403);
         }
 
         $issuerType = $claims['issuer_type'];

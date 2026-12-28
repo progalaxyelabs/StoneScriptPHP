@@ -166,6 +166,11 @@ class Env
     public ?string $PLATFORM_CLIENT_ID = null;
     public ?string $PLATFORM_CLIENT_SECRET = null;
     public string $PLATFORM_UUID = '';
+    // The service's OWN credential towards the auth service (19.0.0): client id, private key file (mode 0600, readable by
+    // the PHP user only) and the key's kid. When set, the shared secret above is not read and not sent.
+    public ?string $SERVICE_CLIENT_ID = null;
+    public ?string $SERVICE_KEY_FILE = null;
+    public ?string $SERVICE_KEY_ID = null;
     public bool $LEGACY_TENANCY = true;
 
     public string $AUTH_COOKIE_DOMAIN = '';

@@ -102,7 +102,7 @@ interface TokenStorageInterface
      * Useful for:
      * - Forced logout from all devices
      * - Password change
-     * - Security breach response
+     * - Emergency revocation
      *
      * @param string $userId User ID whose tokens should be revoked
      * @return void
